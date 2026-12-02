@@ -53,6 +53,33 @@
   #btnEnter { right:24px; bottom:290px; }
   #btnBrake { right:104px; bottom:196px; }
   #btnHorn  { right:24px;  bottom:196px; }
+
+  /* === [SECTION: СМАРТФОН] === */
+  #phone { position:fixed; right:16px; bottom:16px; width:240px; height:430px;
+           background:#11131c; border:3px solid #2b2f3d; border-radius:28px;
+           z-index:30; box-shadow:0 10px 30px rgba(0,0,0,.6), inset 0 0 0 2px #000;
+           transform:translateX(300px); transition:transform .3s ease; overflow:hidden;
+           display:flex; flex-direction:column; pointer-events:auto; }
+  #phone.open { transform:translateX(0); }
+  #phoneNotch { height:18px; display:flex; align-items:center; justify-content:center; }
+  #phoneNotch::after { content:''; width:60px; height:6px; background:#000; border-radius:3px; }
+  #phoneHeader { display:flex; align-items:center; gap:6px; padding:4px 12px 8px;
+                 border-bottom:1px solid #23283a; }
+  #phoneHeader .logo { font-weight:bold; color:#ff5fa2; font-size:15px; }
+  #phoneHeader .live { margin-left:auto; font-size:10px; color:#7f8; }
+  #phoneFeed { flex:1; overflow-y:auto; padding:6px 8px; display:flex; flex-direction:column; gap:8px; }
+  #phoneFeed::-webkit-scrollbar { width:4px; }
+  #phoneFeed::-webkit-scrollbar-thumb { background:#2b2f3d; border-radius:2px; }
+  .phonePost { background:#1a1f2e; border:1px solid #262c40; border-radius:12px; padding:8px 10px; }
+  .phonePost .row1 { display:flex; align-items:center; gap:6px; }
+  .phonePost .ava { font-size:16px; }
+  .phonePost .nick { color:#cfd6ff; font-size:12px; font-weight:bold; }
+  .phonePost .handle { color:#5d6480; font-size:10px; margin-left:auto; }
+  .phonePost .txt { color:#e8ecff; font-size:11.5px; line-height:1.4; margin:5px 0; }
+  .phonePost .cam { color:#8fd0ff; font-size:10px; }
+  .phonePost .stats { display:flex; gap:12px; color:#8a92b0; font-size:11px; margin-top:4px; }
+  .phonePost .stats .lk.liked { color:#ff5fa2; }
+  .phoneEmpty { color:#5d6480; font-size:11px; text-align:center; margin-top:30px; }
 </style>
 </head>
 <body>
@@ -72,6 +99,13 @@
 <div id="wanted"><div class="stars" id="stars"></div></div>
 <div id="mission"></div>
 <div id="speedo"><span id="speedVal">0</span> <span>км/ч</span></div>
+
+<!-- === [SECTION: СМАРТФОН] === -->
+<div id="phone">
+  <div id="phoneNotch"></div>
+  <div id="phoneHeader"><span class="logo">ViceGram</span><span class="live">● LIVE</span></div>
+  <div id="phoneFeed"><div class="phoneEmpty">Лента пуста. Твори хаос 📱</div></div>
+</div>
 
 <div id="menu">
   <h1>VICE STREETS 3D</h1>
@@ -564,7 +598,8 @@ function tryEnterExit(){
       if(d < bd){ bd = d; best = c; }
     }
     if(best){ P.inCar = true; P.car = best;
-      document.getElementById('speedo').style.display = 'block'; }
+      document.getElementById('speedo').style.display = 'block';
+      SocialEvents.emit('carjack'); }
   }
   setWeapon(weapon);
 }
@@ -685,6 +720,7 @@ function tryFire(){
       wanted = Math.min(5, wanted+2);
       money += 20;
       flashMission('+$20');
+      SocialEvents.emit('hitped');
     } else if(ud && ud.car){
       hitCar(ud.car);
     }
@@ -743,6 +779,130 @@ function collide(x, z, r){
   }
   return false;
 }
+
+// === [SECTION: СМАРТФОН И СОЦСЕТЬ] ===
+// ===== Внутренний смартфон: соцсеть очевидцев (Tab) =====
+const SocialEvents = {
+  emit(type){
+    if(!gameStarted) return;
+    let best = null, bd = 25;
+    for(const p of peds){
+      if(!p.alive) continue;
+      const d = Math.hypot(p.mesh.position.x-P.x, p.mesh.position.z-P.z);
+      if(d < bd){ bd = d; best = p; }
+    }
+    if(!best) return;
+    if(best.filmingT > 0){ PhoneSystem.addPost(type); return; }
+    PhoneSystem.startFilming(best, type);
+  }
+};
+
+const PhoneSystem = {
+  feed: [], lastWanted: 0, statT: 0,
+  names: ['ViceCity_Life','Nikita_88','OceanDriveGuy','Kate_Vice','PalmaBoy','Rider_303','Lola_Moon','CrazyDiver'],
+  avatars: ['🧔','👩','🧑','👵','👴','🧒','👮','💃'],
+  texts: {
+    carjack: ['Только что угнали тачку прямо у меня на глазах!! 😱','Этот тип влез в чужую машину и уехал... Дикий город 🚗💨','Опять угон! Я всё снял на телефон 🎥'],
+    hitped: ['Он только что СБИЛ человека!!! 😭','Пешехода сбили насмерть, я в шоке 🚑','Человек лежит на асфальте... звоню 911 📞'],
+    wanted: ['Полицейские поехали за ним со всех сторон 🚓🚓','Погоня в центре! Звёзды розыска растут ⭐','Маньяк в розыске, вся полиция в деле 🚨']
+  },
+  cameraFlash(){
+    const f = document.createElement('div');
+    f.style.cssText = 'position:fixed;inset:0;background:rgba(255,255,255,.35);z-index:29;pointer-events:none;opacity:1;transition:opacity .4s';
+    document.body.appendChild(f);
+    requestAnimationFrame(()=>{ f.style.opacity = 0; setTimeout(()=> f.remove(), 450); });
+  },
+  startFilming(ped, type){
+    ped.filmingT = 2;
+    ped.filmType = type;
+    ped.state = 'film';
+    const ph = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16,0.28,0.05),
+      new THREE.MeshLambertMaterial({color:0x14141c, emissive:0x223366})
+    );
+    ph.position.set(0.28, 1.45, 0.3);
+    ped.mesh.add(ph);
+    ped.phoneMesh = ph;
+    this.cameraFlash();
+    beep(1600, 0.08, 0.03);
+  },
+  finishFilming(ped){
+    if(ped.phoneMesh){ ped.mesh.remove(ped.phoneMesh); ped.phoneMesh = null; }
+    ped.filmingT = 0;
+    ped.state = 'wander';
+    pickDest(ped);
+    this.addPost(ped.filmType || 'wanted');
+  },
+  addPost(type){
+    const pool = this.texts[type] || this.texts.wanted;
+    const i = this.feed.length + 1;
+    const post = {
+      ava: this.avatars[Math.random()*this.avatars.length|0],
+      nick: this.names[Math.random()*this.names.length|0],
+      handle: '@vice_' + (100 + Math.random()*899|0),
+      txt: pool[Math.random()*pool.length|0],
+      cam: '📍 ' + ['Ocean Beach','Downtown','Vice Point','Little Havana'][Math.random()*4|0],
+      views: 5 + Math.random()*40|0,
+      likes: Math.random()*5|0,
+      liked: false, heat: 1, node: null
+    };
+    this.feed.unshift(post);
+    const feedEl = el('phoneFeed');
+    const empty = feedEl.querySelector('.phoneEmpty');
+    if(empty) empty.remove();
+    const node = document.createElement('div');
+    node.className = 'phonePost';
+    node.innerHTML =
+      '<div class="row1"><span class="ava">'+post.ava+'</span><span class="nick">'+post.nick+'</span>'+
+      '<span class="handle">'+post.handle+'</span></div>'+
+      '<div class="txt">'+post.txt+'</div>'+
+      '<div class="cam">'+post.cam+' · только что</div>'+
+      '<div class="stats"><span class="vw">👁 '+post.views+'</span><span class="lk">♥ '+post.likes+'</span></div>';
+    const lk = node.querySelector('.lk');
+    lk.addEventListener('click', ()=>{
+      post.liked = !post.liked;
+      post.likes += post.liked ? 1 : -1;
+      lk.classList.toggle('liked', post.liked);
+    });
+    post.node = node;
+    feedEl.prepend(node);
+    if(this.feed.length > 12){
+      const old = this.feed.pop();
+      if(old.node) old.node.remove();
+    }
+  },
+  tick(dt){
+    for(const p of peds){
+      if(p.filmingT > 0){
+        p.state = 'film';
+        p.mesh.rotation.y = Math.atan2(P.x - p.mesh.position.x, P.z - p.mesh.position.z);
+        p.filmingT -= dt;
+        if(p.filmingT <= 0) this.finishFilming(p);
+      }
+    }
+    if(wanted > this.lastWanted) SocialEvents.emit('wanted');
+    this.lastWanted = wanted;
+    this.statT += dt;
+    if(this.statT >= 1){
+      this.statT = 0;
+      for(const post of this.feed){
+        if(!post.node) continue;
+        post.views += 1 + Math.random()*post.heat*8|0;
+        if(Math.random() < 0.3) post.likes += 1 + Math.random()*post.heat*2|0;
+        post.heat *= 0.97;
+        post.node.querySelector('.vw').textContent = '👁 ' + post.views;
+        post.node.querySelector('.lk').textContent = '♥ ' + post.likes;
+      }
+    }
+  }
+};
+
+addEventListener('keydown', e=>{
+  if(e.code === 'Tab'){
+    e.preventDefault();
+    el('phone').classList.toggle('open');
+  }
+});
 
 // ===== Игровой цикл =====
 const clock = new THREE.Clock(false);
@@ -860,6 +1020,7 @@ function update(dt){
         p.mesh.rotation.z = Math.PI/2;
         p.mesh.position.y = 0.4;
         wanted = Math.min(5, wanted+1);
+        SocialEvents.emit('hitped');
       }
     }
 
@@ -1055,6 +1216,8 @@ function update(dt){
   camera.position.lerp(tmpV.set(cx, cy, cz), Math.min(1, dt*8));
   camera.lookAt(P.x, P.inCar? 1.5 : 1.8, P.z);
   sun.target.position.set(P.x, 0, P.z);
+
+  PhoneSystem.tick(dt);
 }
 
 // === [SECTION: МИНИ-КАРТА] ===
