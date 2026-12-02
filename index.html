@@ -20,6 +20,16 @@
   #mission { position:fixed; top:56px; left:10px; color:#ffe680; font-size:15px; text-shadow:1px 1px 2px #000; z-index:10; pointer-events:none; max-width:70%; }
   #minimap { position:fixed; left:14px; bottom:14px; width:150px; height:150px; border-radius:50%;
              border:2px solid rgba(255,255,255,.35); z-index:10; pointer-events:none; opacity:.9; }
+  #healthWrap { width:130px; height:10px; background:rgba(0,0,0,.5); border-radius:5px; margin-top:4px; overflow:hidden; }
+  #healthBar { width:100%; height:100%; background:#3f3; }
+  #weaponBox { font-size:15px; color:#ddd; margin-top:3px; text-shadow:1px 1px 2px #000; }
+  #crosshair { position:fixed; left:50%; top:50%; width:10px; height:10px; margin:-5px 0 0 -5px;
+               border:2px solid #fff; border-radius:50%; z-index:15; pointer-events:none; display:none; box-shadow:0 0 4px #000; }
+  #dmgFlash { position:fixed; inset:0; background:rgba(255,0,0,.3); z-index:12; pointer-events:none; opacity:0; transition:opacity .35s; }
+  #wasted { position:fixed; inset:0; background:rgba(60,0,0,.55); z-index:90; display:none; align-items:center; justify-content:center; }
+  #wasted div { font-size:64px; color:#c00; font-weight:bold; text-shadow:0 0 30px #000; letter-spacing:8px; }
+  #btnFire { right:24px; bottom:102px; background:rgba(255,60,60,.25); border-color:rgba(255,80,80,.5); }
+  #btnWeapon { right:104px; bottom:102px; }
 
   #menu { position:fixed; inset:0; background:rgba(5,8,20,.92); color:#fff; z-index:100;
           display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
@@ -51,20 +61,26 @@
 
 <div id="hud">
   <div class="money">$ <span id="money">0</span></div>
+  <div id="healthWrap"><div id="healthBar"></div></div>
+  <div id="weaponBox">👊 Кулаки</div>
   <div class="fps">FPS: <span id="fps">60</span></div>
   <div id="clock">🕗 12:00</div>
 </div>
+<div id="crosshair"></div>
+<div id="dmgFlash"></div>
+<div id="wasted"><div>ТЫ УМЕР</div></div>
 <div id="wanted"><div class="stars" id="stars"></div></div>
 <div id="mission"></div>
 <div id="speedo"><span id="speedVal">0</span> <span>км/ч</span></div>
 
 <div id="menu">
   <h1>VICE STREETS 3D</h1>
-  <p>Мини-GTA: открытый город, смена дня и ночи, полиция, звуки двигателя.
-     <b>ПК:</b> WASD — движение (относительно камеры), мышь — камера, <b>E</b> — сесть/выйти из машины,
-     <b>Space</b> — ручник, <b>Shift</b> — бег/ускорение, <b>H</b> — бибика.
-     <b>Телефон:</b> джойстик и кнопки на экране.
-     Собирай деньги, не дай полиции себя поймать!</p>
+  <p>Мини-GTA: открытый город, день и ночь, полиция, оружие.
+     <b>ПК:</b> клик по экрану — захват мыши (обзор 360°), WASD — движение,
+     <b>E</b> — сесть/выйти из машины, <b>Space</b> — ручник, <b>Shift</b> — бег/ускорение,
+     <b>H</b> — бибика, <b>1</b> — кулаки, <b>2</b> — пистолет, <b>ЛКМ</b> — стрелять, <b>R</b> — перезарядка.
+     <b>Телефон:</b> джойстик, свайп по экрану — камера, кнопки справа.
+     Собирай деньги, стреляй, убегай от полиции — но не поймайся!</p>
   <div class="quality" id="qualBox">
     <button data-q="low">Низкие</button>
     <button data-q="med">Средние</button>
@@ -78,6 +94,8 @@
   <div class="tbtn" id="btnEnter">E</div>
   <div class="tbtn" id="btnBrake">Тормоз</div>
   <div class="tbtn" id="btnHorn">Бибик</div>
+  <div class="tbtn" id="btnFire">Огонь</div>
+  <div class="tbtn" id="btnWeapon">🔫</div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -282,6 +300,8 @@ head.position.y = 2.05; head.castShadow = true; player.add(head);
 const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32,0.9,0.32), new THREE.MeshLambertMaterial({color:0x223}));
 legL.position.set(-0.22,0.45,0); legL.castShadow=true; player.add(legL);
 const legR = legL.clone(); legR.position.x = 0.22; player.add(legR);
+const gun = new THREE.Mesh(new THREE.BoxGeometry(0.12,0.18,0.55), new THREE.MeshLambertMaterial({color:0x181818}));
+gun.position.set(0.45,1.45,0.32); gun.visible = false; player.add(gun);
 scene.add(player);
 const P = { x: ROAD0 + 3*cell + 3, z: ROAD0 + 3*cell + 3, yaw: 0, inCar: false, legPhase: 0, car: null };
 
@@ -290,6 +310,9 @@ const headL = new THREE.SpotLight(0xfff2c0, 0, 60, 0.55, 0.5, 1.2);
 const headR = new THREE.SpotLight(0xfff2c0, 0, 60, 0.55, 0.5, 1.2);
 scene.add(headL); scene.add(headL.target);
 scene.add(headR); scene.add(headR.target);
+const muzzleLight = new THREE.PointLight(0xffcc66, 0, 14);
+scene.add(muzzleLight);
+const ray = new THREE.Raycaster();
 
 // ===== Машины =====
 const carColors = [0xd6293a, 0xf2c200, 0x18a85f, 0xdedede, 0x2a2a2a, 0x2464d6, 0xff7b1c];
@@ -324,7 +347,8 @@ function makeCar(x, z, isPolice){
   }
   g.position.set(x, 0, z);
   scene.add(g);
-  const car = {mesh:g, x, z, yaw:Math.random()*Math.PI*2, speed:0, isPolice:!!isPolice, police:false, blink:0};
+  const car = {mesh:g, x, z, yaw:Math.random()*Math.PI*2, speed:0, isPolice:!!isPolice, police:false, blink:0, hp:3, shootT:0};
+  g.userData.car = car;
   cars.push(car);
   return car;
 }
@@ -348,7 +372,9 @@ for(let i=0;i<30;i++){
   const p = randomRoadPoint();
   g.position.set(p.x, 0, p.z);
   scene.add(g);
-  peds.push({mesh:g, dir:Math.random()*Math.PI*2, alive:true, phase:Math.random()*10, respawnT:0});
+  const ped = {mesh:g, dir:Math.random()*Math.PI*2, alive:true, phase:Math.random()*10, respawnT:0};
+  g.userData.ped = ped;
+  peds.push(ped);
 }
 
 // ===== Деньги =====
@@ -399,18 +425,34 @@ function beep(freq, dur, vol){
 
 // ===== Управление =====
 const keys = {};
-addEventListener('keydown', e=>{ keys[e.code] = true; if(e.code==='KeyE') tryEnterExit(); });
+addEventListener('keydown', e=>{
+  keys[e.code] = true;
+  if(e.code === 'KeyE') tryEnterExit();
+  if(e.code === 'Digit1') setWeapon(0);
+  if(e.code === 'Digit2') setWeapon(1);
+  if(e.code === 'KeyR' && weapon === 1){ ammo = MAG; refreshWeaponHud(); }
+});
 addEventListener('keyup', e=>{ keys[e.code] = false; });
 
 let camYaw = Math.PI*0.75, camPitch = 0.35, camDist = 9;
 let dragging = false, lastX = 0, lastY = 0;
-canvas.addEventListener('mousedown', e=>{ dragging = true; lastX = e.clientX; lastY = e.clientY; });
-addEventListener('mouseup', ()=> dragging = false);
+canvas.addEventListener('mousedown', e=>{
+  if(!isTouch && document.pointerLockElement !== canvas){
+    if(canvas.requestPointerLock) canvas.requestPointerLock();
+    return;
+  }
+  if(e.button === 0) mouseFire = true;
+});
+addEventListener('mouseup', e=>{ if(e.button === 0) mouseFire = false; dragging = false; });
 addEventListener('mousemove', e=>{
-  if(!dragging) return;
-  camYaw -= (e.clientX-lastX)*0.005;
-  camPitch = Math.max(0.05, Math.min(1.2, camPitch + (e.clientY-lastY)*0.004));
-  lastX = e.clientX; lastY = e.clientY;
+  if(document.pointerLockElement === canvas){
+    camYaw -= e.movementX*0.0025;
+    camPitch = Math.max(0.05, Math.min(1.2, camPitch + e.movementY*0.002));
+  } else if(dragging){
+    camYaw -= (e.clientX-lastX)*0.005;
+    camPitch = Math.max(0.05, Math.min(1.2, camPitch + (e.clientY-lastY)*0.004));
+    lastX = e.clientX; lastY = e.clientY;
+  }
 });
 canvas.addEventListener('wheel', e=>{ camDist = Math.max(4, Math.min(22, camDist + e.deltaY*0.01)); });
 
@@ -451,6 +493,28 @@ if(isTouch){
   const horn = document.getElementById('btnHorn');
   horn.addEventListener('touchstart', e=>{ e.preventDefault(); keys.KeyH = true; });
   horn.addEventListener('touchend', e=>{ e.preventDefault(); keys.KeyH = false; });
+  const fire = document.getElementById('btnFire');
+  fire.addEventListener('touchstart', e=>{ e.preventDefault(); keys.KeyF = true; });
+  fire.addEventListener('touchend', e=>{ e.preventDefault(); keys.KeyF = false; });
+  const wsw = document.getElementById('btnWeapon');
+  wsw.addEventListener('touchstart', e=>{ e.preventDefault(); setWeapon(weapon === 0 ? 1 : 0); });
+  let lookId = null, lookX = 0, lookY = 0;
+  canvas.addEventListener('touchstart', e=>{
+    const t = e.changedTouches[0];
+    if(lookId === null){ lookId = t.identifier; lookX = t.clientX; lookY = t.clientY; }
+  });
+  addEventListener('touchmove', e=>{
+    for(const t of e.changedTouches){
+      if(t.identifier === lookId){
+        camYaw -= (t.clientX-lookX)*0.006;
+        camPitch = Math.max(0.05, Math.min(1.2, camPitch + (t.clientY-lookY)*0.004));
+        lookX = t.clientX; lookY = t.clientY;
+      }
+    }
+  }, {passive:false});
+  addEventListener('touchend', e=>{
+    for(const t of e.changedTouches) if(t.identifier === lookId) lookId = null;
+  });
 }
 
 function tryEnterExit(){
@@ -470,17 +534,129 @@ function tryEnterExit(){
     if(best){ P.inCar = true; P.car = best;
       document.getElementById('speedo').style.display = 'block'; }
   }
+  setWeapon(weapon);
 }
 
 // ===== Состояние =====
 let money = 0, wanted = 0, gameStarted = false, policeTimer = 0, night = 0;
+let health = 100, weapon = 0, ammo = 12, fireCd = 0, mouseFire = false, muzzleT = 0;
+const MAG = 12;
 const el = id => document.getElementById(id);
+function setWeapon(w){
+  weapon = w;
+  gun.visible = (w === 1 && !P.inCar);
+  refreshWeaponHud();
+}
+function refreshWeaponHud(){
+  el('weaponBox').textContent = weapon === 1 ? '🔫 Пистолет ' + ammo : '👊 Кулаки';
+  el('crosshair').style.display = (weapon === 1 && !P.inCar) ? 'block' : 'none';
+}
+function flashMission(txt){
+  el('mission').textContent = txt;
+  setTimeout(()=> el('mission').textContent = '', 1500);
+}
+function dmgFlash(){
+  const f = el('dmgFlash');
+  f.style.opacity = 1;
+  setTimeout(()=> f.style.opacity = 0, 130);
+}
 document.getElementById('playBtn').onclick = ()=>{
   document.getElementById('menu').style.display = 'none';
   gameStarted = true;
   initAudio();
   clock.start();
 };
+
+// ===== Оружие =====
+function tracer(a, b){
+  const g = new THREE.BufferGeometry().setFromPoints([a, b]);
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({color:0xffee88, transparent:true, opacity:0.85}));
+  scene.add(l);
+  setTimeout(()=>{ scene.remove(l); g.dispose(); }, 70);
+}
+function explosion(x, z){
+  const s = new THREE.Mesh(new THREE.SphereGeometry(1,12,12),
+    new THREE.MeshBasicMaterial({color:0xff8830, transparent:true, opacity:0.9}));
+  s.position.set(x, 1.5, z); scene.add(s);
+  let sc = 1;
+  const iv = setInterval(()=>{
+    sc += 2.5; s.scale.set(sc,sc,sc); s.material.opacity -= 0.09;
+    if(s.material.opacity <= 0){ clearInterval(iv); scene.remove(s); }
+  }, 30);
+  beep(80, 0.4, 0.12);
+}
+function hitCar(c){
+  c.hp -= 1;
+  beep(200, 0.1, 0.06);
+  if(c.hp <= 0){
+    explosion(c.x, c.z);
+    if(P.car === c){
+      P.inCar = false; P.car = null; player.visible = true;
+      document.getElementById('speedo').style.display = 'none';
+      setWeapon(weapon);
+    }
+    scene.remove(c.mesh);
+    cars.splice(cars.indexOf(c), 1);
+    wanted = Math.min(5, wanted+1);
+    money += 50;
+    flashMission('+$50 — машина уничтожена');
+  }
+}
+function tryFire(){
+  if(!gameStarted || weapon !== 1 || P.inCar || fireCd > 0) return;
+  if(ammo <= 0){ ammo = MAG; refreshWeaponHud(); beep(500, 0.08, 0.03); return; }
+  fireCd = 0.28; ammo--;
+  refreshWeaponHud();
+  beep(1200, 0.06, 0.05);
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const origin = new THREE.Vector3(P.x, 1.6, P.z);
+  ray.set(origin, dir);
+  ray.far = 80;
+  const targets = [];
+  for(const p of peds) targets.push(p.mesh);
+  for(const c of cars) targets.push(c.mesh);
+  const hits = ray.intersectObjects(targets, true);
+  let end = origin.clone().add(dir.clone().multiplyScalar(80));
+  if(hits.length){
+    end = hits[0].point;
+    let o = hits[0].object, ud = null;
+    while(o){ if(o.userData && (o.userData.ped || o.userData.car)){ ud = o.userData; break; } o = o.parent; }
+    if(ud && ud.ped && ud.ped.alive){
+      ud.ped.alive = false; ud.ped.respawnT = 25;
+      ud.ped.mesh.rotation.z = Math.PI/2;
+      ud.ped.mesh.position.y = 0.4;
+      wanted = Math.min(5, wanted+2);
+      money += 20;
+      flashMission('+$20');
+    } else if(ud && ud.car){
+      hitCar(ud.car);
+    }
+  }
+  tracer(origin, end);
+  muzzleLight.position.set(P.x, 1.6, P.z);
+  muzzleLight.intensity = 3;
+  muzzleT = 0.06;
+  player.visible = true;
+  P.yaw = Math.atan2(dir.x, dir.z);
+  player.rotation.y = P.yaw;
+}
+function wasted(){
+  health = 0;
+  el('wasted').style.display = 'flex';
+  beep(60, 1.2, 0.1);
+  setTimeout(()=>{
+    health = 100; wanted = 0;
+    for(let i=cars.length-1; i>=0; i--){
+      if(cars[i].police){ scene.remove(cars[i].mesh); cars.splice(i,1); }
+    }
+    P.x = ROAD0 + 3*cell + 3; P.z = ROAD0 + 3*cell + 3;
+    if(P.inCar){ P.car.speed = 0; P.inCar = false; P.car = null;
+      document.getElementById('speedo').style.display = 'none'; }
+    el('wasted').style.display = 'none';
+    setWeapon(weapon);
+  }, 3000);
+}
 
 // ===== Полиция =====
 function spawnPolice(){
@@ -652,6 +828,16 @@ function update(dt){
   if(keys.KeyH && !hornWas){ beep(340, 0.35, 0.08); beep(430, 0.35, 0.06); }
   hornWas = keys.KeyH;
 
+  // стрельба
+  fireCd -= dt;
+  muzzleT -= dt;
+  if(muzzleT <= 0) muzzleLight.intensity = 0;
+  if(mouseFire || keys.KeyF) tryFire();
+
+  // HUD здоровья
+  el('healthBar').style.width = Math.max(0, health) + '%';
+  el('healthBar').style.background = health > 50 ? '#3f3' : health > 25 ? '#ff3' : '#f33';
+
   // --- пешеходы ---
   for(const p of peds){
     if(!p.alive){
@@ -706,6 +892,16 @@ function update(dt){
     if(!collide(nx, nz, 1.4)){ c.x = nx; c.z = nz; } else { c.yaw += dt*3; }
     c.mesh.position.set(c.x, 0, c.z);
     c.mesh.rotation.y = c.yaw;
+    c.shootT -= dt;
+    if(wanted >= 2 && d < 45 && c.shootT <= 0 && !el('wasted').offsetParent){
+      c.shootT = 1.2 + Math.random();
+      beep(900, 0.06, 0.04);
+      if(Math.random() < 0.45){
+        health -= 6 + Math.random()*8;
+        dmgFlash();
+        if(health <= 0){ wasted(); continue; }
+      }
+    }
     if(!P.inCar && d < 2.6) busted();
     else if(P.inCar && d < 3.4 && Math.abs(P.car.speed) < 3) busted();
   }
