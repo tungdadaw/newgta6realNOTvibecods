@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Vice Streets 3D — мини-GTA</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#000; font-family:Arial, sans-serif; touch-action:none; }
+  #game { width:100%; height:100%; display:block; }
+
+  /* HUD */
+  #hud { position:fixed; top:10px; left:10px; color:#fff; text-shadow:1px 1px 2px #000; pointer-events:none; z-index:10; }
+  #hud .money { color:#6f6; font-size:22px; font-weight:bold; }
+  #hud .fps { font-size:13px; color:#aaa; }
+  #wanted { position:fixed; top:10px; right:12px; z-index:10; text-align:right; pointer-events:none; }
+  #wanted .stars { font-size:24px; letter-spacing:4px; color:#ff4444; text-shadow:1px 1px 3px #000; }
+  #speedo { position:fixed; bottom:14px; right:14px; color:#fff; font-size:26px; font-weight:bold; text-shadow:1px 1px 3px #000; z-index:10; pointer-events:none; display:none; }
+  #speedo span { font-size:14px; color:#bbb; }
+  #mission { position:fixed; top:56px; left:10px; color:#ffe680; font-size:15px; text-shadow:1px 1px 2px #000; z-index:10; pointer-events:none; max-width:70%; }
+
+  /* Меню настроек */
+  #menu { position:fixed; inset:0; background:rgba(5,8,20,.92); color:#fff; z-index:100;
+          display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
+  #menu h1 { font-size:34px; color:#ff5fa2; text-shadow:0 0 18px #ff2d78; }
+  #menu p  { color:#9ab; font-size:14px; max-width:440px; text-align:center; line-height:1.5; padding:0 12px; }
+  #menu button { padding:10px 26px; font-size:16px; border:none; border-radius:8px; cursor:pointer;
+                 background:#ff5fa2; color:#fff; font-weight:bold; }
+  #menu button:hover { background:#ff2d78; }
+  .quality { display:flex; gap:8px; }
+  .quality button { background:#243; }
+  .quality button.sel { background:#6c6; color:#020; }
+
+  /* Мобильное управление */
+  #touch { position:fixed; inset:0; z-index:20; display:none; pointer-events:none; }
+  #joy { position:absolute; left:24px; bottom:36px; width:130px; height:130px; border-radius:50%;
+         background:rgba(255,255,255,.08); border:2px solid rgba(255,255,255,.25); pointer-events:auto; }
+  #joyKnob { position:absolute; left:41px; top:41px; width:48px; height:48px; border-radius:50%;
+             background:rgba(255,255,255,.35); }
+  .tbtn { position:absolute; width:64px; height:64px; border-radius:50%; background:rgba(255,255,255,.12);
+          border:2px solid rgba(255,255,255,.3); color:#fff; font-size:14px; font-weight:bold;
+          display:flex; align-items:center; justify-content:center; pointer-events:auto; user-select:none; }
+  #btnEnter { right:24px; bottom:150px; }
+  #btnBrake { right:104px; bottom:56px; }
+  #btnHorn  { right:24px;  bottom:56px; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div class="money">$ <span id="money">0</span></div>
+  <div class="fps">FPS: <span id="fps">60</span></div>
+</div>
+<div id="wanted"><div class="stars" id="stars"></div></div>
+<div id="mission"></div>
+<div id="speedo"><span id="speedVal">0</span> <span>км/ч</span></div>
+
+<div id="menu">
+  <h1>VICE STREETS 3D</h1>
+  <p>Мини-GTA в браузере. PC: <b>WASD</b> — движение, <b>мышь</b> — камера, <b>E</b> — сесть/выйти из машины,
+     <b>Space</b> — ручник, <b>Shift</b> — бег. Телефон: джойстик и кнопки на экране.
+     Сбивай пешеходов = розыск, уходи от полиции, собирай деньги.</p>
+  <div class="quality" id="qualBox">
+    <button data-q="low">Низкие</button>
+    <button data-q="med">Средние</button>
+    <button data-q="ultra" class="sel">Ультра</button>
+  </div>
+  <button id="playBtn">ИГРАТЬ</button>
+</div>
+
+<div id="touch">
+  <div id="joy"><div id="joyKnob"></div></div>
+  <div class="tbtn" id="btnEnter">E</div>
+  <div class="tbtn" id="btnBrake">Тормоз</div>
+  <div class="tbtn" id="btnHorn">Бибик</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+
+// ===== Базовая настройка =====
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a2a4a);
+scene.fog = new THREE.Fog(0x1a2a4a, 60, 240);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 600);
+
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ===== Освещение =====
+const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x30281a, 0.9);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff2d0, 1.2);
+sun.position.set(80, 140, 60);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -120; sun.shadow.camera.right = 120;
+sun.shadow.camera.top = 120;  sun.shadow.camera.bottom = -120;
+sun.shadow.camera.far = 400;
+scene.add(sun);
+
+// ===== Настройки качества =====
+const CITY = { blocks: 7, block: 44, road: 12 }; // размер города
+const worldSize = CITY.blocks * (CITY.block + CITY.road);
+
+function applyQuality(q){
+  if(q === 'low'){
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
+    renderer.shadowMap.enabled = false;
+    scene.fog.far = 140;
+    scene.traverse(o=>{ if(o.material) o.material.needsUpdate = true; });
+  } else if(q === 'med'){
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = true;
+    sun.shadow.mapSize.set(1024,1024);
+    scene.fog.far = 200;
+  } else {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    sun.shadow.mapSize.set(2048,2048);
+    scene.fog.far = 260;
+  }
+  sun.shadow.map && sun.shadow.map.dispose();
+  sun.shadow.map = null;
+}
+document.querySelectorAll('#qualBox button').forEach(b=>{
+  b.onclick = ()=>{
+    document.querySelectorAll('#qualBox button').forEach(x=>x.classList.remove('sel'));
+    b.classList.add('sel');
+    applyQuality(b.dataset.q);
+  };
+});
+
+// ===== Город =====
+const gridN = CITY.blocks;
+const cell = CITY.block + CITY.road;
+const half = (gridN * cell) / 2;
+
+function windowTexture(base, lit){
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0,0,64,64);
+  for(let y=4; y<64; y+=10){
+    for(let x=4; x<64; x+=10){
+      g.fillStyle = Math.random() < lit ? '#ffe9a8' : 'rgba(20,25,40,.85)';
+      g.fillRect(x, y, 6, 6);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+const roadMat = new THREE.MeshLambertMaterial({color:0x2c2c34});
+const groundMat = new THREE.MeshLambertMaterial({color:0x3a5f3a});
+const buildings = [];
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(worldSize*1.6, worldSize*1.6), groundMat);
+ground.rotation.x = -Math.PI/2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// дороги
+for(let i=0; i<=gridN; i++){
+  const p = -half + i*cell - CITY.road/2 + CITY.block/2;
+  const r1 = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, CITY.road), roadMat);
+  r1.rotation.x = -Math.PI/2; r1.position.set(0, 0.02, p); r1.receiveShadow = true; scene.add(r1);
+  const r2 = new THREE.Mesh(new THREE.PlaneGeometry(CITY.road, worldSize), roadMat);
+  r2.rotation.x = -Math.PI/2; r2.position.set(p, 0.02, 0); r2.receiveShadow = true; scene.add(r2);
+}
+
+// здания
+for(let bx=0; bx<gridN; bx++){
+  for(let bz=0; bz<gridN; bz++){
+    const cx = -half + bx*cell + CITY.road + CITY.block/2;
+    const cz = -half + bz*cell + CITY.road + CITY.block/2;
+    if(Math.random() < 0.12) continue; // пустырь/парк
+    const n = 1 + (Math.random()*2|0);
+    for(let k=0; k<n; k++){
+      const w = 10 + Math.random()*14;
+      const d = 10 + Math.random()*14;
+      const h = 8 + Math.random()*(Math.random()<0.25? 70 : 26);
+      const px = cx + (Math.random()-0.5)*(CITY.block-w-4);
+      const pz = cz + (Math.random()-0.5)*(CITY.block-d-4);
+      const base = ['#5b6478','#6e5f6a','#4f6a72','#75695a','#5d5a75'][Math.random()*5|0];
+      const tex = windowTexture(base, Math.random()*0.5+0.15);
+      tex.repeat.set(Math.max(1,Math.round(w/6)), Math.max(1,Math.round(h/6)));
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshLambertMaterial({map:tex})
+      );
+      m.position.set(px, h/2, pz);
+      m.castShadow = m.receiveShadow = true;
+      scene.add(m);
+      buildings.push(m);
+    }
+  }
+}
+
+// фонари
+const poleGeo = new THREE.CylinderGeometry(0.12,0.12,6,6);
+const lampGeo = new THREE.SphereGeometry(0.35,8,8);
+const poleMat = new THREE.MeshLambertMaterial({color:0x333});
+const lampMat = new THREE.MeshBasicMaterial({color:0xffe9a0});
+for(let i=0;i<=gridN;i++){
+  for(let j=0;j<=gridN;j++){
+    const x = -half + i*cell, z = -half + j*cell;
+    const pole = new THREE.Mesh(poleGeo, poleMat);
+    pole.position.set(x+2, 3, z+2); scene.add(pole);
+    const lamp = new THREE.Mesh(lampGeo, lampMat);
+    lamp.position.set(x+2, 6.1, z+2); scene.add(lamp);
+  }
+}
+
+// ===== Игрок =====
+const player = new THREE.Group();
+const bodyMat = new THREE.MeshLambertMaterial({color:0x2f7fd6});
+const skinMat = new THREE.MeshLambertMaterial({color:0xd8a06a});
+const torso = new THREE.Mesh(new THREE.BoxGeometry(0.9,1.1,0.5), bodyMat);
+torso.position.y = 1.25; torso.castShadow = true; player.add(torso);
+const head = new THREE.Mesh(new THREE.BoxGeometry(0.5,0.5,0.5), skinMat);
+head.position.y = 2.05; head.castShadow = true; player.add(head);
+const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32,0.9,0.32), new THREE.MeshLambertMaterial({color:0x223}));
+legL.position.set(-0.22,0.45,0); legL.castShadow=true; player.add(legL);
+const legR = legL.clone(); legR.position.x = 0.22; player.add(legR);
+scene.add(player);
+const P = {x:-half/2, z:-half/2, yaw:0, speed:0, inCar:false, legPhase:0};
+
+// ===== Машины =====
+const carColors = [0xd6293a, 0xf2c200, 0x18a85f, 0xdedede, 0x2a2a2a, 0x2464d6, 0xff7b1c];
+const cars = [];
+function makeCar(x, z, isPolice){
+  const g = new THREE.Group();
+  const col = isPolice ? 0x101028 : carColors[Math.random()*carColors.length|0];
+  const ch = new THREE.Mesh(new THREE.BoxGeometry(2.1,0.7,4.6), new THREE.MeshLambertMaterial({color:col}));
+  ch.position.y = 0.75; ch.castShadow = true; g.add(ch);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.8,0.65,2.2), new THREE.MeshLambertMaterial({color:0x14203a}));
+  cab.position.set(0,1.35,-0.2); cab.castShadow = true; g.add(cab);
+  const wGeo = new THREE.CylinderGeometry(0.42,0.42,0.3,10);
+  const wMat = new THREE.MeshLambertMaterial({color:0x111});
+  [[-1,1.5],[1,1.5],[-1,-1.5],[1,-1.5]].forEach(p=>{
+    const w = new THREE.Mesh(wGeo, wMat);
+    w.rotation.z = Math.PI/2; w.position.set(p[0], 0.42, p[1]); g.add(w);
+  });
+  if(isPolice){
+    const light1 = new THREE.Mesh(new THREE.BoxGeometry(0.5,0.22,0.3), new THREE.MeshBasicMaterial({color:0xff2222}));
+    light1.position.set(-0.35,1.8,-0.2); g.add(light1);
+    const light2 = new THREE.Mesh(new THREE.BoxGeometry(0.5,0.22,0.3), new THREE.MeshBasicMaterial({color:0x2255ff}));
+    light2.position.set(0.35,1.8,-0.2); g.add(light2);
+    g.userData.lights = [light1, light2];
+  }
+  g.position.set(x, 0, z);
+  scene.add(g);
+  const car = {mesh:g, x, z, yaw:Math.random()*Math.PI*2, speed:0, isPolice:!!isPolice, police:false, blink:0};
+  cars.push(car);
+  return car;
+}
+
+for(let i=0;i<26;i++){
+  const road = -half + ((Math.random()*(gridN+1))|0)*cell;
+  const along = Math.random()<0.5;
+  const t = (Math.random()-0.5)*(worldSize-40);
+  makeCar(along? t : road + (Math.random()<0.5?3:-3), along? road + (Math.random()<0.5?3:-3) : t);
+}
+
+// ===== Пешеходы =====
+const peds = [];
+const pedCols = [0xe0b080,0x8a6a4a,0xc0c0c0,0x604060,0x3a5a3a,0xd0d060];
+for(let i=0;i<30;i++){
+  const g = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({color:pedCols[Math.random()*pedCols.length|0]});
+  const t = new THREE.Mesh(new THREE.BoxGeometry(0.7,0.95,0.4), mat);
+  t.position.y = 1.15; t.castShadow = true; g.add(t);
+  const h = new THREE.Mesh(new THREE.BoxGeometry(0.4,0.4,0.4), skinMat);
+  h.position.y = 1.85; h.castShadow = true; g.add(h);
+  const dir = Math.random()<0.5;
+  const road = -half + ((Math.random()*(gridN+1))|0)*cell;
+  const t2 = (Math.random()-0.5)*(worldSize-30);
+  g.position.set(dir? t2 : road+2, 0, dir? road+2 : t2);
+  scene.add(g);
+  peds.push({mesh:g, dir:Math.random()*Math.PI*2, alive:true, phase:Math.random()*10});
+}
+
+// ===== Деньги =====
+const cashList = [];
+const cashGeo = new THREE.BoxGeometry(0.8,0.25,0.5);
+const cashMat = new THREE.MeshLambertMaterial({color:0x2ea82e});
+for(let i=0;i<22;i++){
+  const m = new THREE.Mesh(cashGeo, cashMat);
+  m.position.set((Math.random()-0.5)*worldSize*0.8, 0.6, (Math.random()-0.5)*worldSize*0.8);
+  scene.add(m);
+  cashList.push(m);
+}
+
+// ===== Управление =====
+const keys = {};
+addEventListener('keydown', e=>{ keys[e.code] = true; if(e.code==='KeyE') tryEnterExit(); });
+addEventListener('keyup', e=>{ keys[e.code] = false; });
+
+let camYaw = 0, camPitch = 0.35, camDist = 9;
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('mousedown', e=>{ dragging = true; lastX = e.clientX; lastY = e.clientY; });
+addEventListener('mouseup', ()=> dragging = false);
+addEventListener('mousemove', e=>{
+  if(!dragging) return;
+  camYaw -= (e.clientX-lastX)*0.005;
+  camPitch = Math.max(0.05, Math.min(1.2, camPitch + (e.clientY-lastY)*0.004));
+  lastX = e.clientX; lastY = e.clientY;
+});
+canvas.addEventListener('wheel', e=>{ camDist = Math.max(4, Math.min(22, camDist + e.deltaY*0.01)); });
+
+// тач
+const isTouch = 'ontouchstart' in window;
+const joyVec = {x:0, y:0};
+let joyId = null, joyCX = 0, joyCY = 0;
+if(isTouch){
+  document.getElementById('touch').style.display = 'block';
+  const joy = document.getElementById('joy'), knob = document.getElementById('joyKnob');
+  joy.addEventListener('touchstart', e=>{
+    const t = e.changedTouches[0]; joyId = t.identifier;
+    const r = joy.getBoundingClientRect(); joyCX = r.left+65; joyCY = r.top+65;
+    e.preventDefault();
+  });
+  addEventListener('touchmove', e=>{
+    for(const t of e.changedTouches){
+      if(t.identifier === joyId){
+        let dx = t.clientX-joyCX, dy = t.clientY-joyCY;
+        const len = Math.hypot(dx,dy), max = 55;
+        if(len > max){ dx = dx/len*max; dy = dy/len*max; }
+        knob.style.left = (41+dx)+'px'; knob.style.top = (41+dy)+'px';
+        joyVec.x = dx/max; joyVec.y = dy/max;
+      }
+    }
+  }, {passive:false});
+  addEventListener('touchend', e=>{
+    for(const t of e.changedTouches){
+      if(t.identifier === joyId){
+        joyId = null; joyVec.x = joyVec.y = 0;
+        knob.style.left = '41px'; knob.style.top = '41px';
+      }
+    }
+  });
+  document.getElementById('btnEnter').addEventListener('touchstart', e=>{ e.preventDefault(); tryEnterExit(); });
+  const brake = document.getElementById('btnBrake');
+  brake.addEventListener('touchstart', e=>{ e.preventDefault(); keys.Space = true; });
+  brake.addEventListener('touchend', e=>{ e.preventDefault(); keys.Space = false; });
+  const horn = document.getElementById('btnHorn');
+  horn.addEventListener('touchstart', e=>{ e.preventDefault(); keys.ShiftLeft = true; });
+  horn.addEventListener('touchend', e=>{ e.preventDefault(); keys.ShiftLeft = false; });
+}
+
+function tryEnterExit(){
+  if(P.inCar){
+    const c = P.car;
+    P.x = c.x + Math.cos(c.yaw)*2.6; P.z = c.z - Math.sin(c.yaw)*2.6;
+    P.inCar = false; c.speed = 0; c.isPolice = false;
+    document.getElementById('speedo').style.display = 'none';
+    P.car = null;
+  } else {
+    let best = null, bd = 5;
+    for(const c of cars){
+      const d = Math.hypot(c.x-P.x, c.z-P.z);
+      if(d < bd){ bd = d; best = c; }
+    }
+    if(best){ P.inCar = true; P.car = best; best.isPolice = false;
+      document.getElementById('speedo').style.display = 'block'; }
+  }
+}
+
+// ===== Состояние игры =====
+let money = 0, wanted = 0, gameStarted = false;
+const el = id => document.getElementById(id);
+
+document.getElementById('playBtn').onclick = ()=>{
+  document.getElementById('menu').style.display = 'none';
+  gameStarted = true;
+  clock.start();
+};
+
+// ===== Полиция =====
+let policeTimer = 0;
+function spawnPolice(){
+  const ang = Math.random()*Math.PI*2;
+  const d = 90;
+  const x = P.x + Math.cos(ang)*d, z = P.z + Math.sin(ang)*d;
+  const car = makeCar(
+    Math.max(-half+8, Math.min(half-8, x)),
+    Math.max(-half+8, Math.min(half-8, z)), true);
+  car.police = true;
+}
+
+// ===== Игровой цикл =====
+const clock = new THREE.Clock(false);
+let fpsAcc = 0, fpsN = 0, fpsT = 0;
+const tmpV = new THREE.Vector3();
+
+function collide(x, z, r){
+  for(const b of buildings){
+    if(Math.abs(x-b.position.x) < b.geometry.parameters.width/2 + r &&
+       Math.abs(z-b.position.z) < b.geometry.parameters.depth/2 + r) return true;
+  }
+  return false;
+}
+
+function update(dt){
+  const t = clock.elapsedTime;
+
+  // --- ввод ---
+  let ix = 0, iz = 0;
+  if(keys.KeyW || keys.ArrowUp) iz -= 1;
+  if(keys.KeyS || keys.ArrowDown) iz += 1;
+  if(keys.KeyA || keys.ArrowLeft) ix -= 1;
+  if(keys.KeyD || keys.ArrowRight) ix += 1;
+  if(isTouch){ ix += joyVec.x; iz += joyVec.y; }
+  const ilen = Math.hypot(ix, iz);
+  if(ilen > 1){ ix/=ilen; iz/=ilen; }
+
+  // --- пешком ---
+  if(!P.inCar){
+    const sp = (keys.ShiftLeft ? 11 : 6) * (ilen>0.05 ? 1 : 0);
+    if(ilen > 0.05){
+      const ang = Math.atan2(ix, iz);
+      P.yaw = ang;
+      const nx = P.x + Math.sin(ang)*sp*dt;
+      const nz = P.z + Math.cos(ang)*sp*dt;
+      if(!collide(nx, P.z, 0.5)) P.x = nx;
+      if(!collide(P.x, nz, 0.5)) P.z = nz;
+      P.legPhase += dt*10;
+    } else P.legPhase = 0;
+    player.position.set(P.x, 0, P.z);
+    player.rotation.y = P.yaw;
+    legL.rotation.x = Math.sin(P.legPhase)*0.6;
+    legR.rotation.x = -Math.sin(P.legPhase)*0.6;
+  }
+  // --- в машине ---
+  else {
+    const c = P.car;
+    const accel = 26, maxSp = keys.ShiftLeft ? 55 : 38;
+    if(iz < -0.1) c.speed += accel*dt * (-iz);
+    else if(iz > 0.1) c.speed -= 20*dt * iz;
+    else c.speed *= 0.98;
+    if(keys.Space) c.speed *= 0.92;
+    c.speed = Math.max(-12, Math.min(maxSp, c.speed));
+    if(Math.abs(c.speed) > 0.5){
+      c.yaw -= ix * dt * 1.8 * Math.min(1, Math.abs(c.speed)/15) * Math.sign(c.speed);
+    }
+    const nx = c.x + Math.cos(c.yaw)*c.speed*dt;
+    const nz = c.z - Math.sin(c.yaw)*c.speed*dt;
+    if(!collide(nx, nz, 1.4)){ c.x = nx; c.z = nz; }
+    else c.speed *= -0.3;
+    c.x = Math.max(-half, Math.min(half, c.x));
+    c.z = Math.max(-half, Math.min(half, c.z));
+    c.mesh.position.set(c.x, 0, c.z);
+    c.mesh.rotation.y = c.yaw;
+    P.x = c.x; P.z = c.z;
+    player.position.set(c.x, 0, c.z);
+    player.visible = false;
+    el('speedVal').textContent = Math.round(Math.abs(c.speed)*3.2);
+    document.getElementById('speedo').style.display = 'block';
+
+    // сбиваем пешеходов
+    for(const p of peds){
+      if(!p.alive) continue;
+      if(Math.hypot(p.mesh.position.x-c.x, p.mesh.position.z-c.z) < 2.2 && Math.abs(c.speed) > 6){
+        p.alive = false;
+        p.mesh.rotation.z = Math.PI/2;
+        p.mesh.position.y = 0.4;
+        wanted = Math.min(5, wanted+1);
+        money += 0; // без награды за жесть
+      }
+    }
+  }
+  player.visible = !P.inCar;
+
+  // --- пешеходы ходят ---
+  for(const p of peds){
+    if(!p.alive) continue;
+    p.phase += dt*6;
+    p.mesh.position.x += Math.cos(p.dir)*2*dt;
+    p.mesh.position.z += Math.sin(p.dir)*2*dt;
+    if(Math.random() < 0.01) p.dir += (Math.random()-0.5)*2;
+    p.mesh.position.x = Math.max(-half, Math.min(half, p.mesh.position.x));
+    p.mesh.position.z = Math.max(-half, Math.min(half, p.mesh.position.z));
+    p.mesh.rotation.y = -p.dir;
+    p.mesh.children[0].rotation.x = Math.sin(p.phase)*0.3;
+    if(!P.inCar && Math.hypot(p.mesh.position.x-P.x, p.mesh.position.z-P.z) < 1.2){
+      wanted = Math.min(5, wanted+1);
+      p.alive = false; p.mesh.rotation.z = Math.PI/2;
+    }
+  }
+
+  // --- полиция ---
+  if(wanted > 0){
+    policeTimer -= dt;
+    const need = Math.max(1, wanted);
+    const active = cars.filter(c=>c.police).length;
+    if(policeTimer <= 0 && active < need){
+      spawnPolice();
+      policeTimer = 3;
+    }
+  }
+  for(let i=cars.length-1; i>=0; i--){
+    const c = cars[i];
+    if(c.police){
+      c.blink += dt*6;
+      if(c.mesh.userData.lights){
+        c.mesh.userData.lights[0].material.color.setHex((c.blink|0)%2 ? 0xff2222 : 0x550000);
+        c.mesh.userData.lights[1].material.color.setHex((c.blink|0)%2 ? 0x2255ff : 0x001155);
+      }
+      const dx = P.x-c.x, dz = P.z-c.z, d = Math.hypot(dx,dz);
+      const want = Math.atan2(-dz, dx);
+      let diff = want - c.yaw;
+      while(diff > Math.PI) diff -= Math.PI*2;
+      while(diff < -Math.PI) diff += Math.PI*2;
+      c.yaw += Math.max(-2*dt, Math.min(2*dt, diff));
+      const sp = wanted >= 3 ? 30 : 22;
+      c.speed += (sp - c.speed)*dt*0.8;
+      const nx = c.x + Math.cos(c.yaw)*c.speed*dt;
+      const nz = c.z - Math.sin(c.yaw)*c.speed*dt;
+      if(!collide(nx, nz, 1.4)){ c.x = nx; c.z = nz; } else { c.yaw += dt*3; }
+      c.mesh.position.set(c.x, 0, c.z);
+      c.mesh.rotation.y = c.yaw;
+      if(d < 2.6 && !P.inCar){
+        wanted = 0;
+        money = Math.max(0, money-100);
+        for(const cc of cars) if(cc.police){ scene.remove(cc.mesh); cars.splice(cars.indexOf(cc),1); i--; }
+        el('mission').textContent = 'Тебя поймали! −$100';
+        setTimeout(()=> el('mission').textContent = '', 3000);
+      }
+    }
+  }
+  if(wanted === 0){
+    for(let i=cars.length-1; i>=0; i--){
+      const c = cars[i];
+      if(c.police && Math.hypot(c.x-P.x, c.z-P.z) > 60){
+        scene.remove(c.mesh); cars.splice(i,1);
+      }
+    }
+  }
+
+  // --- деньги ---
+  for(let i=cashList.length-1; i>=0; i--){
+    const m = cashList[i];
+    m.rotation.y += dt*2;
+    if(Math.hypot(m.position.x-P.x, m.position.z-P.z) < 2.5){
+      money += 50;
+      scene.remove(m); cashList.splice(i,1);
+      el('mission').textContent = '+$50!';
+      setTimeout(()=> el('mission').textContent = '', 1200);
+    }
+  }
+  if(cashList.length < 6){
+    const m = new THREE.Mesh(cashGeo, cashMat);
+    m.position.set((Math.random()-0.5)*worldSize*0.8, 0.6, (Math.random()-0.5)*worldSize*0.8);
+    scene.add(m); cashList.push(m);
+  }
+
+  el('money').textContent = money;
+  el('stars').textContent = wanted ? '★'.repeat(wanted) : '';
+
+  // --- камера ---
+  const targetDist = P.inCar ? 12 : camDist;
+  const cx = P.x - Math.cos(camYaw)*Math.cos(camPitch)*targetDist;
+  const cz = P.z + Math.sin(camYaw)*Math.cos(camPitch)*targetDist;
+  const cy = 2 + Math.sin(camPitch)*targetDist;
+  camera.position.lerp(tmpV.set(cx, cy, cz), Math.min(1, dt*8));
+  camera.lookAt(P.x, P.inCar? 1.5 : 1.8, P.z);
+  sun.position.set(P.x+80, 140, P.z+60);
+  sun.target.position.set(P.x, 0, P.z);
+  sun.target.updateMatrixWorld();
+  scene.add(sun.target);
+}
+
+function loop(){
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, clock.getDelta());
+  if(gameStarted) update(dt);
+
+  renderer.render(scene, camera);
+
+  fpsAcc += dt; fpsN++;
+  if(fpsAcc >= 0.5){
+    el('fps').textContent = Math.round(fpsN/fpsAcc);
+    fpsAcc = 0; fpsN = 0;
+  }
+}
+loop();
+
+})();
+</script>
+</body>
+</html>
