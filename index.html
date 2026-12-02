@@ -103,6 +103,7 @@
 (function(){
 "use strict";
 
+// === [SECTION: РЕНДЕР И СЦЕНА] ===
 // ===== Рендер =====
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
@@ -125,6 +126,7 @@ addEventListener('resize', ()=>{
   renderer.setSize(innerWidth, innerHeight);
 });
 
+// === [SECTION: ОСВЕЩЕНИЕ] ===
 // ===== Свет =====
 const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x30281a, 0.9);
 scene.add(hemi);
@@ -137,6 +139,7 @@ sun.shadow.camera.far = 500;
 scene.add(sun);
 scene.add(sun.target);
 
+// === [SECTION: НАСТРОЙКИ ГРАФИКИ] ===
 // ===== Качество =====
 const CITY = { blocks: 7, block: 44, road: 12 };
 const gridN = CITY.blocks;
@@ -171,6 +174,7 @@ document.querySelectorAll('#qualBox button').forEach(b=>{
   };
 });
 
+// === [SECTION: ТЕКСТУРЫ] ===
 // ===== Текстуры =====
 function windowTexture(base, lit){
   const c = document.createElement('canvas');
@@ -211,6 +215,7 @@ roadTexH.wrapS = roadTexH.wrapT = THREE.RepeatWrapping;
 roadTexV.repeat.set(1, worldSize/24);
 roadTexH.repeat.set(worldSize/24, 1);
 
+// === [SECTION: ГОРОД] ===
 // ===== Город =====
 const groundMat = new THREE.MeshLambertMaterial({color:0x3a5f3a});
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(worldSize*1.6, worldSize*1.6), groundMat);
@@ -271,6 +276,7 @@ for(let i=0;i<=gridN;i++){
   }
 }
 
+// === [SECTION: НЕБО И ДЕНЬ/НОЧЬ] ===
 // ===== Небо: звёзды, солнце, луна =====
 const starGeo = new THREE.BufferGeometry();
 {
@@ -289,6 +295,7 @@ scene.add(sunBall);
 const moonBall = new THREE.Mesh(new THREE.SphereGeometry(9,16,16), new THREE.MeshBasicMaterial({color:0xd8e0ff, fog:false}));
 scene.add(moonBall);
 
+// === [SECTION: ИГРОК И ФИЗИКА] ===
 // ===== Игрок =====
 const player = new THREE.Group();
 const bodyMat = new THREE.MeshLambertMaterial({color:0x2f7fd6});
@@ -306,6 +313,7 @@ scene.add(player);
 const P = { x: ROAD0 + 3*cell + 3, z: ROAD0 + 3*cell + 3, y: 0, vy: 0, yaw: 0, inCar: false, legPhase: 0, car: null };
 let jumpWas = false;
 
+// === [SECTION: ФАРЫ ИГРОКА] ===
 // ===== Фары игрока =====
 const headL = new THREE.SpotLight(0xfff2c0, 0, 60, 0.55, 0.5, 1.2);
 const headR = new THREE.SpotLight(0xfff2c0, 0, 60, 0.55, 0.5, 1.2);
@@ -315,6 +323,7 @@ const muzzleLight = new THREE.PointLight(0xffcc66, 0, 14);
 scene.add(muzzleLight);
 const ray = new THREE.Raycaster();
 
+// === [SECTION: ТРАНСПОРТ] ===
 // ===== Машины =====
 const carColors = [0xd6293a, 0xf2c200, 0x18a85f, 0xdedede, 0x2a2a2a, 0x2464d6, 0xff7b1c];
 const cars = [];
@@ -360,6 +369,7 @@ function randomRoadPoint(){
 }
 for(let i=0;i<26;i++){ const p = randomRoadPoint(); makeCar(p.x, p.z); }
 
+// === [SECTION: NPC] ===
 // ===== Пешеходы-NPC с машиной состояний =====
 const peds = [];
 const pedCols = [0xe0b080,0x8a6a4a,0xc0c0c0,0x604060,0x3a5a3a,0xd0d060];
@@ -396,6 +406,7 @@ for(let i=0;i<30;i++){
   peds.push(ped);
 }
 
+// === [SECTION: ПОДОБИРАЕМЫЕ ПРЕДМЕТЫ] ===
 // ===== Деньги =====
 const cashList = [];
 const cashGeo = new THREE.BoxGeometry(0.8,0.25,0.5);
@@ -413,6 +424,7 @@ function spawnCash(){
 }
 for(let i=0;i<22;i++) spawnCash();
 
+// === [SECTION: ЗВУК] ===
 // ===== Звук =====
 let actx = null, engineOsc = null, engineGain = null, engineFilter = null;
 function initAudio(){
@@ -442,6 +454,7 @@ function beep(freq, dur, vol){
   o.start(); o.stop(actx.currentTime+dur);
 }
 
+// === [SECTION: УПРАВЛЕНИЕ] ===
 // ===== Управление =====
 const keys = {};
 addEventListener('keydown', e=>{
@@ -563,6 +576,7 @@ let lastShotT = -10;
 const lastShotPos = {x:0, z:0};
 const MAG = 12;
 const el = id => document.getElementById(id);
+// === [SECTION: HUD (СОБЫТИЙНЫЙ)] ===
 // ===== Событийный HUD: DOM трогается только при изменении =====
 const HUD = {
   _money: null, _stars: '', _weapon: '', _clock: '', _fps: null, _hp: 100,
@@ -608,6 +622,7 @@ document.getElementById('playBtn').onclick = ()=>{
   clock.start();
 };
 
+// === [SECTION: ОРУЖИЕ] ===
 // ===== Оружие =====
 function tracer(a, b){
   const g = new THREE.BufferGeometry().setFromPoints([a, b]);
@@ -700,6 +715,7 @@ function wasted(){
   }, 3000);
 }
 
+// === [SECTION: ПОЛИЦИЯ] ===
 // ===== Полиция =====
 function spawnPolice(){
   const ang = Math.random()*Math.PI*2, d = 90;
@@ -718,6 +734,7 @@ function busted(){
   setTimeout(()=> el('mission').textContent = '', 3000);
 }
 
+// === [SECTION: КОЛЛИЗИИ] ===
 // ===== Коллизии =====
 function collide(x, z, r){
   for(const b of buildings){
@@ -735,6 +752,7 @@ let fpsAcc = 0, fpsN = 0;
 const mctx = document.getElementById('minimap').getContext('2d');
 let mapFrame = 0;
 
+// === [SECTION: ИГРОВОЙ ЦИКЛ] ===
 function update(dt){
   const t = clock.elapsedTime;
 
@@ -1039,6 +1057,7 @@ function update(dt){
   sun.target.position.set(P.x, 0, P.z);
 }
 
+// === [SECTION: МИНИ-КАРТА] ===
 // ===== Мини-карта =====
 function drawMinimap(){
   const S = 150, view = 170, k = S/view;
