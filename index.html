@@ -9,21 +9,22 @@
   html,body { width:100%; height:100%; overflow:hidden; background:#000; font-family:Arial, sans-serif; touch-action:none; }
   #game { width:100%; height:100%; display:block; }
 
-  /* HUD */
   #hud { position:fixed; top:10px; left:10px; color:#fff; text-shadow:1px 1px 2px #000; pointer-events:none; z-index:10; }
   #hud .money { color:#6f6; font-size:22px; font-weight:bold; }
   #hud .fps { font-size:13px; color:#aaa; }
+  #clock { font-size:14px; color:#ffd76a; margin-top:2px; }
   #wanted { position:fixed; top:10px; right:12px; z-index:10; text-align:right; pointer-events:none; }
   #wanted .stars { font-size:24px; letter-spacing:4px; color:#ff4444; text-shadow:1px 1px 3px #000; }
   #speedo { position:fixed; bottom:14px; right:14px; color:#fff; font-size:26px; font-weight:bold; text-shadow:1px 1px 3px #000; z-index:10; pointer-events:none; display:none; }
   #speedo span { font-size:14px; color:#bbb; }
   #mission { position:fixed; top:56px; left:10px; color:#ffe680; font-size:15px; text-shadow:1px 1px 2px #000; z-index:10; pointer-events:none; max-width:70%; }
+  #minimap { position:fixed; left:14px; bottom:14px; width:150px; height:150px; border-radius:50%;
+             border:2px solid rgba(255,255,255,.35); z-index:10; pointer-events:none; opacity:.9; }
 
-  /* Меню настроек */
   #menu { position:fixed; inset:0; background:rgba(5,8,20,.92); color:#fff; z-index:100;
           display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
   #menu h1 { font-size:34px; color:#ff5fa2; text-shadow:0 0 18px #ff2d78; }
-  #menu p  { color:#9ab; font-size:14px; max-width:440px; text-align:center; line-height:1.5; padding:0 12px; }
+  #menu p  { color:#9ab; font-size:14px; max-width:480px; text-align:center; line-height:1.5; padding:0 12px; }
   #menu button { padding:10px 26px; font-size:16px; border:none; border-radius:8px; cursor:pointer;
                  background:#ff5fa2; color:#fff; font-weight:bold; }
   #menu button:hover { background:#ff2d78; }
@@ -31,26 +32,27 @@
   .quality button { background:#243; }
   .quality button.sel { background:#6c6; color:#020; }
 
-  /* Мобильное управление */
   #touch { position:fixed; inset:0; z-index:20; display:none; pointer-events:none; }
-  #joy { position:absolute; left:24px; bottom:36px; width:130px; height:130px; border-radius:50%;
+  #joy { position:absolute; left:24px; bottom:200px; width:130px; height:130px; border-radius:50%;
          background:rgba(255,255,255,.08); border:2px solid rgba(255,255,255,.25); pointer-events:auto; }
   #joyKnob { position:absolute; left:41px; top:41px; width:48px; height:48px; border-radius:50%;
              background:rgba(255,255,255,.35); }
   .tbtn { position:absolute; width:64px; height:64px; border-radius:50%; background:rgba(255,255,255,.12);
           border:2px solid rgba(255,255,255,.3); color:#fff; font-size:14px; font-weight:bold;
           display:flex; align-items:center; justify-content:center; pointer-events:auto; user-select:none; }
-  #btnEnter { right:24px; bottom:150px; }
-  #btnBrake { right:104px; bottom:56px; }
-  #btnHorn  { right:24px;  bottom:56px; }
+  #btnEnter { right:24px; bottom:290px; }
+  #btnBrake { right:104px; bottom:196px; }
+  #btnHorn  { right:24px;  bottom:196px; }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
+<canvas id="minimap" width="150" height="150"></canvas>
 
 <div id="hud">
   <div class="money">$ <span id="money">0</span></div>
   <div class="fps">FPS: <span id="fps">60</span></div>
+  <div id="clock">🕗 12:00</div>
 </div>
 <div id="wanted"><div class="stars" id="stars"></div></div>
 <div id="mission"></div>
@@ -58,9 +60,11 @@
 
 <div id="menu">
   <h1>VICE STREETS 3D</h1>
-  <p>Мини-GTA в браузере. PC: <b>WASD</b> — движение, <b>мышь</b> — камера, <b>E</b> — сесть/выйти из машины,
-     <b>Space</b> — ручник, <b>Shift</b> — бег. Телефон: джойстик и кнопки на экране.
-     Сбивай пешеходов = розыск, уходи от полиции, собирай деньги.</p>
+  <p>Мини-GTA: открытый город, смена дня и ночи, полиция, звуки двигателя.
+     <b>ПК:</b> WASD — движение (относительно камеры), мышь — камера, <b>E</b> — сесть/выйти из машины,
+     <b>Space</b> — ручник, <b>Shift</b> — бег/ускорение, <b>H</b> — бибика.
+     <b>Телефон:</b> джойстик и кнопки на экране.
+     Собирай деньги, не дай полиции себя поймать!</p>
   <div class="quality" id="qualBox">
     <button data-q="low">Низкие</button>
     <button data-q="med">Средние</button>
@@ -81,18 +85,21 @@
 (function(){
 "use strict";
 
-// ===== Базовая настройка =====
+// ===== Рендер =====
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
 renderer.setSize(innerWidth, innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a2a4a);
-scene.fog = new THREE.Fog(0x1a2a4a, 60, 240);
+scene.background = new THREE.Color(0x8fc4ff);
+scene.fog = new THREE.Fog(0x8fc4ff, 60, 260);
 
-const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 600);
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 900);
 
 addEventListener('resize', ()=>{
   camera.aspect = innerWidth/innerHeight;
@@ -100,41 +107,43 @@ addEventListener('resize', ()=>{
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// ===== Освещение =====
+// ===== Свет =====
 const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x30281a, 0.9);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2d0, 1.2);
-sun.position.set(80, 140, 60);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.left = -120; sun.shadow.camera.right = 120;
 sun.shadow.camera.top = 120;  sun.shadow.camera.bottom = -120;
-sun.shadow.camera.far = 400;
+sun.shadow.camera.far = 500;
 scene.add(sun);
+scene.add(sun.target);
 
-// ===== Настройки качества =====
-const CITY = { blocks: 7, block: 44, road: 12 }; // размер города
-const worldSize = CITY.blocks * (CITY.block + CITY.road);
+// ===== Качество =====
+const CITY = { blocks: 7, block: 44, road: 12 };
+const gridN = CITY.blocks;
+const cell = CITY.block + CITY.road;
+const half = (gridN * cell) / 2;
+const worldSize = gridN * cell;
+const ROAD0 = -half + CITY.road/2 + CITY.block/2 - CITY.road; // центр первой дороги
 
 function applyQuality(q){
   if(q === 'low'){
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
     renderer.shadowMap.enabled = false;
-    scene.fog.far = 140;
-    scene.traverse(o=>{ if(o.material) o.material.needsUpdate = true; });
+    scene.fog.far = 150;
   } else if(q === 'med'){
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
     sun.shadow.mapSize.set(1024,1024);
-    scene.fog.far = 200;
+    scene.fog.far = 210;
   } else {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     sun.shadow.mapSize.set(2048,2048);
-    scene.fog.far = 260;
+    scene.fog.far = 280;
   }
-  sun.shadow.map && sun.shadow.map.dispose();
-  sun.shadow.map = null;
+  if(sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map = null; }
 }
 document.querySelectorAll('#qualBox button').forEach(b=>{
   b.onclick = ()=>{
@@ -144,11 +153,7 @@ document.querySelectorAll('#qualBox button').forEach(b=>{
   };
 });
 
-// ===== Город =====
-const gridN = CITY.blocks;
-const cell = CITY.block + CITY.road;
-const half = (gridN * cell) / 2;
-
+// ===== Текстуры =====
 function windowTexture(base, lit){
   const c = document.createElement('canvas');
   c.width = 64; c.height = 64;
@@ -165,44 +170,66 @@ function windowTexture(base, lit){
   return t;
 }
 
-const roadMat = new THREE.MeshLambertMaterial({color:0x2c2c34});
-const groundMat = new THREE.MeshLambertMaterial({color:0x3a5f3a});
-const buildings = [];
+function roadTexture(flip){
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#2e2e36'; g.fillRect(0,0,64,256);
+  g.fillStyle = 'rgba(255,255,255,.75)';
+  g.fillRect(30, 30, 4, 70);
+  g.fillRect(30, 156, 4, 70);
+  if(flip){
+    const c2 = document.createElement('canvas');
+    c2.width = 256; c2.height = 64;
+    const g2 = c2.getContext('2d');
+    g2.translate(128,128); g2.rotate(Math.PI/2); g2.drawImage(c,-128,-128);
+    return new THREE.CanvasTexture(c2);
+  }
+  return new THREE.CanvasTexture(c);
+}
+const roadTexV = roadTexture(false), roadTexH = roadTexture(true);
+roadTexV.wrapS = roadTexV.wrapT = THREE.RepeatWrapping;
+roadTexH.wrapS = roadTexH.wrapT = THREE.RepeatWrapping;
+roadTexV.repeat.set(1, worldSize/24);
+roadTexH.repeat.set(worldSize/24, 1);
 
+// ===== Город =====
+const groundMat = new THREE.MeshLambertMaterial({color:0x3a5f3a});
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(worldSize*1.6, worldSize*1.6), groundMat);
 ground.rotation.x = -Math.PI/2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// дороги
 for(let i=0; i<=gridN; i++){
-  const p = -half + i*cell - CITY.road/2 + CITY.block/2;
-  const r1 = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, CITY.road), roadMat);
+  const p = ROAD0 + i*cell;
+  const r1 = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, CITY.road),
+    new THREE.MeshLambertMaterial({map:roadTexH}));
   r1.rotation.x = -Math.PI/2; r1.position.set(0, 0.02, p); r1.receiveShadow = true; scene.add(r1);
-  const r2 = new THREE.Mesh(new THREE.PlaneGeometry(CITY.road, worldSize), roadMat);
+  const r2 = new THREE.Mesh(new THREE.PlaneGeometry(CITY.road, worldSize),
+    new THREE.MeshLambertMaterial({map:roadTexV}));
   r2.rotation.x = -Math.PI/2; r2.position.set(p, 0.02, 0); r2.receiveShadow = true; scene.add(r2);
 }
 
-// здания
+const buildings = [];
+const buildMats = [];
 for(let bx=0; bx<gridN; bx++){
   for(let bz=0; bz<gridN; bz++){
-    const cx = -half + bx*cell + CITY.road + CITY.block/2;
-    const cz = -half + bz*cell + CITY.road + CITY.block/2;
-    if(Math.random() < 0.12) continue; // пустырь/парк
+    const cx = ROAD0 + bx*cell + CITY.road/2 + CITY.block/2;
+    const cz = ROAD0 + bz*cell + CITY.road/2 + CITY.block/2;
+    if(Math.random() < 0.12) continue;
     const n = 1 + (Math.random()*2|0);
     for(let k=0; k<n; k++){
-      const w = 10 + Math.random()*14;
-      const d = 10 + Math.random()*14;
+      const w = 8 + Math.random()*12;
+      const d = 8 + Math.random()*12;
       const h = 8 + Math.random()*(Math.random()<0.25? 70 : 26);
-      const px = cx + (Math.random()-0.5)*(CITY.block-w-4);
-      const pz = cz + (Math.random()-0.5)*(CITY.block-d-4);
+      const px = cx + (Math.random()-0.5)*Math.max(2, CITY.block-w-4);
+      const pz = cz + (Math.random()-0.5)*Math.max(2, CITY.block-d-4);
       const base = ['#5b6478','#6e5f6a','#4f6a72','#75695a','#5d5a75'][Math.random()*5|0];
       const tex = windowTexture(base, Math.random()*0.5+0.15);
       tex.repeat.set(Math.max(1,Math.round(w/6)), Math.max(1,Math.round(h/6)));
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        new THREE.MeshLambertMaterial({map:tex})
-      );
+      const mat = new THREE.MeshLambertMaterial({map:tex, emissive:0xffdf9e, emissiveMap:tex, emissiveIntensity:0});
+      buildMats.push(mat);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(px, h/2, pz);
       m.castShadow = m.receiveShadow = true;
       scene.add(m);
@@ -215,16 +242,34 @@ for(let bx=0; bx<gridN; bx++){
 const poleGeo = new THREE.CylinderGeometry(0.12,0.12,6,6);
 const lampGeo = new THREE.SphereGeometry(0.35,8,8);
 const poleMat = new THREE.MeshLambertMaterial({color:0x333});
-const lampMat = new THREE.MeshBasicMaterial({color:0xffe9a0});
+const lampMat = new THREE.MeshBasicMaterial({color:0x554a2a});
 for(let i=0;i<=gridN;i++){
   for(let j=0;j<=gridN;j++){
-    const x = -half + i*cell, z = -half + j*cell;
+    const x = ROAD0 + i*cell + 4, z = ROAD0 + j*cell + 4;
     const pole = new THREE.Mesh(poleGeo, poleMat);
-    pole.position.set(x+2, 3, z+2); scene.add(pole);
+    pole.position.set(x, 3, z); scene.add(pole);
     const lamp = new THREE.Mesh(lampGeo, lampMat);
-    lamp.position.set(x+2, 6.1, z+2); scene.add(lamp);
+    lamp.position.set(x, 6.1, z); scene.add(lamp);
   }
 }
+
+// ===== Небо: звёзды, солнце, луна =====
+const starGeo = new THREE.BufferGeometry();
+{
+  const pos = [];
+  for(let i=0;i<700;i++){
+    const a = Math.random()*Math.PI*2, r = 380, y = Math.random()*300+40;
+    pos.push(Math.cos(a)*r, y, Math.sin(a)*r);
+  }
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+}
+const starMat = new THREE.PointsMaterial({color:0xffffff, size:1.6, transparent:true, opacity:0, fog:false, sizeAttenuation:false});
+const stars = new THREE.Points(starGeo, starMat);
+scene.add(stars);
+const sunBall = new THREE.Mesh(new THREE.SphereGeometry(14,16,16), new THREE.MeshBasicMaterial({color:0xffe9b0, fog:false}));
+scene.add(sunBall);
+const moonBall = new THREE.Mesh(new THREE.SphereGeometry(9,16,16), new THREE.MeshBasicMaterial({color:0xd8e0ff, fog:false}));
+scene.add(moonBall);
 
 // ===== Игрок =====
 const player = new THREE.Group();
@@ -238,29 +283,43 @@ const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32,0.9,0.32), new THREE.Mesh
 legL.position.set(-0.22,0.45,0); legL.castShadow=true; player.add(legL);
 const legR = legL.clone(); legR.position.x = 0.22; player.add(legR);
 scene.add(player);
-const P = {x:-half/2, z:-half/2, yaw:0, speed:0, inCar:false, legPhase:0};
+const P = { x: ROAD0 + 3*cell + 3, z: ROAD0 + 3*cell + 3, yaw: 0, inCar: false, legPhase: 0, car: null };
+
+// ===== Фары игрока =====
+const headL = new THREE.SpotLight(0xfff2c0, 0, 60, 0.55, 0.5, 1.2);
+const headR = new THREE.SpotLight(0xfff2c0, 0, 60, 0.55, 0.5, 1.2);
+scene.add(headL); scene.add(headL.target);
+scene.add(headR); scene.add(headR.target);
 
 // ===== Машины =====
 const carColors = [0xd6293a, 0xf2c200, 0x18a85f, 0xdedede, 0x2a2a2a, 0x2464d6, 0xff7b1c];
 const cars = [];
+const tailMat = new THREE.MeshBasicMaterial({color:0xff2020});
+const headMat = new THREE.MeshBasicMaterial({color:0xfff4c8});
 function makeCar(x, z, isPolice){
   const g = new THREE.Group();
   const col = isPolice ? 0x101028 : carColors[Math.random()*carColors.length|0];
   const ch = new THREE.Mesh(new THREE.BoxGeometry(2.1,0.7,4.6), new THREE.MeshLambertMaterial({color:col}));
   ch.position.y = 0.75; ch.castShadow = true; g.add(ch);
   const cab = new THREE.Mesh(new THREE.BoxGeometry(1.8,0.65,2.2), new THREE.MeshLambertMaterial({color:0x14203a}));
-  cab.position.set(0,1.35,-0.2); cab.castShadow = true; g.add(cab);
+  cab.position.set(0,1.35,-0.3); cab.castShadow = true; g.add(cab);
   const wGeo = new THREE.CylinderGeometry(0.42,0.42,0.3,10);
   const wMat = new THREE.MeshLambertMaterial({color:0x111});
-  [[-1,1.5],[1,1.5],[-1,-1.5],[1,-1.5]].forEach(p=>{
+  [[-1.08,1.5],[1.08,1.5],[-1.08,-1.5],[1.08,-1.5]].forEach(p=>{
     const w = new THREE.Mesh(wGeo, wMat);
     w.rotation.z = Math.PI/2; w.position.set(p[0], 0.42, p[1]); g.add(w);
   });
+  const hl1 = new THREE.Mesh(new THREE.BoxGeometry(0.4,0.2,0.1), headMat);
+  hl1.position.set(-0.6,0.75,2.32); g.add(hl1);
+  const hl2 = hl1.clone(); hl2.position.x = 0.6; g.add(hl2);
+  const tl1 = new THREE.Mesh(new THREE.BoxGeometry(0.4,0.2,0.1), tailMat);
+  tl1.position.set(-0.6,0.75,-2.32); g.add(tl1);
+  const tl2 = tl1.clone(); tl2.position.x = 0.6; g.add(tl2);
   if(isPolice){
     const light1 = new THREE.Mesh(new THREE.BoxGeometry(0.5,0.22,0.3), new THREE.MeshBasicMaterial({color:0xff2222}));
-    light1.position.set(-0.35,1.8,-0.2); g.add(light1);
+    light1.position.set(-0.35,1.8,-0.3); g.add(light1);
     const light2 = new THREE.Mesh(new THREE.BoxGeometry(0.5,0.22,0.3), new THREE.MeshBasicMaterial({color:0x2255ff}));
-    light2.position.set(0.35,1.8,-0.2); g.add(light2);
+    light2.position.set(0.35,1.8,-0.3); g.add(light2);
     g.userData.lights = [light1, light2];
   }
   g.position.set(x, 0, z);
@@ -269,13 +328,12 @@ function makeCar(x, z, isPolice){
   cars.push(car);
   return car;
 }
-
-for(let i=0;i<26;i++){
-  const road = -half + ((Math.random()*(gridN+1))|0)*cell;
-  const along = Math.random()<0.5;
+function randomRoadPoint(){
+  const road = ROAD0 + ((Math.random()*(gridN+1))|0)*cell;
   const t = (Math.random()-0.5)*(worldSize-40);
-  makeCar(along? t : road + (Math.random()<0.5?3:-3), along? road + (Math.random()<0.5?3:-3) : t);
+  return Math.random()<0.5 ? {x:t, z:road+3} : {x:road+3, z:t};
 }
+for(let i=0;i<26;i++){ const p = randomRoadPoint(); makeCar(p.x, p.z); }
 
 // ===== Пешеходы =====
 const peds = [];
@@ -287,23 +345,56 @@ for(let i=0;i<30;i++){
   t.position.y = 1.15; t.castShadow = true; g.add(t);
   const h = new THREE.Mesh(new THREE.BoxGeometry(0.4,0.4,0.4), skinMat);
   h.position.y = 1.85; h.castShadow = true; g.add(h);
-  const dir = Math.random()<0.5;
-  const road = -half + ((Math.random()*(gridN+1))|0)*cell;
-  const t2 = (Math.random()-0.5)*(worldSize-30);
-  g.position.set(dir? t2 : road+2, 0, dir? road+2 : t2);
+  const p = randomRoadPoint();
+  g.position.set(p.x, 0, p.z);
   scene.add(g);
-  peds.push({mesh:g, dir:Math.random()*Math.PI*2, alive:true, phase:Math.random()*10});
+  peds.push({mesh:g, dir:Math.random()*Math.PI*2, alive:true, phase:Math.random()*10, respawnT:0});
 }
 
 // ===== Деньги =====
 const cashList = [];
 const cashGeo = new THREE.BoxGeometry(0.8,0.25,0.5);
-const cashMat = new THREE.MeshLambertMaterial({color:0x2ea82e});
-for(let i=0;i<22;i++){
+const cashMat = new THREE.MeshLambertMaterial({color:0x2ea82e, emissive:0x0a3a0a});
+function spawnCash(){
+  let x=0, z=0, tries=0;
+  do{
+    x = (Math.random()-0.5)*worldSize*0.8;
+    z = (Math.random()-0.5)*worldSize*0.8;
+    tries++;
+  } while(collide(x, z, 1.5) && tries < 20);
   const m = new THREE.Mesh(cashGeo, cashMat);
-  m.position.set((Math.random()-0.5)*worldSize*0.8, 0.6, (Math.random()-0.5)*worldSize*0.8);
-  scene.add(m);
-  cashList.push(m);
+  m.position.set(x, 0.6, z);
+  scene.add(m); cashList.push(m);
+}
+for(let i=0;i<22;i++) spawnCash();
+
+// ===== Звук =====
+let actx = null, engineOsc = null, engineGain = null, engineFilter = null;
+function initAudio(){
+  if(actx) return;
+  try{
+    actx = new (window.AudioContext||window.webkitAudioContext)();
+    engineOsc = actx.createOscillator();
+    engineOsc.type = 'sawtooth';
+    engineOsc.frequency.value = 50;
+    engineFilter = actx.createBiquadFilter();
+    engineFilter.type = 'lowpass';
+    engineFilter.frequency.value = 420;
+    engineGain = actx.createGain();
+    engineGain.gain.value = 0;
+    engineOsc.connect(engineFilter); engineFilter.connect(engineGain); engineGain.connect(actx.destination);
+    engineOsc.start();
+  }catch(e){ actx = null; }
+}
+let hornWas = false;
+function beep(freq, dur, vol){
+  if(!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'square'; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime+dur);
+  o.connect(g); g.connect(actx.destination);
+  o.start(); o.stop(actx.currentTime+dur);
 }
 
 // ===== Управление =====
@@ -311,7 +402,7 @@ const keys = {};
 addEventListener('keydown', e=>{ keys[e.code] = true; if(e.code==='KeyE') tryEnterExit(); });
 addEventListener('keyup', e=>{ keys[e.code] = false; });
 
-let camYaw = 0, camPitch = 0.35, camDist = 9;
+let camYaw = Math.PI*0.75, camPitch = 0.35, camDist = 9;
 let dragging = false, lastX = 0, lastY = 0;
 canvas.addEventListener('mousedown', e=>{ dragging = true; lastX = e.clientX; lastY = e.clientY; });
 addEventListener('mouseup', ()=> dragging = false);
@@ -323,7 +414,6 @@ addEventListener('mousemove', e=>{
 });
 canvas.addEventListener('wheel', e=>{ camDist = Math.max(4, Math.min(22, camDist + e.deltaY*0.01)); });
 
-// тач
 const isTouch = 'ontouchstart' in window;
 const joyVec = {x:0, y:0};
 let joyId = null, joyCX = 0, joyCY = 0;
@@ -359,15 +449,16 @@ if(isTouch){
   brake.addEventListener('touchstart', e=>{ e.preventDefault(); keys.Space = true; });
   brake.addEventListener('touchend', e=>{ e.preventDefault(); keys.Space = false; });
   const horn = document.getElementById('btnHorn');
-  horn.addEventListener('touchstart', e=>{ e.preventDefault(); keys.ShiftLeft = true; });
-  horn.addEventListener('touchend', e=>{ e.preventDefault(); keys.ShiftLeft = false; });
+  horn.addEventListener('touchstart', e=>{ e.preventDefault(); keys.KeyH = true; });
+  horn.addEventListener('touchend', e=>{ e.preventDefault(); keys.KeyH = false; });
 }
 
 function tryEnterExit(){
   if(P.inCar){
     const c = P.car;
-    P.x = c.x + Math.cos(c.yaw)*2.6; P.z = c.z - Math.sin(c.yaw)*2.6;
-    P.inCar = false; c.speed = 0; c.isPolice = false;
+    P.x = c.x - Math.cos(c.yaw)*2.8;
+    P.z = c.z + Math.sin(c.yaw)*2.8;
+    P.inCar = false; c.speed = 0;
     document.getElementById('speedo').style.display = 'none';
     P.car = null;
   } else {
@@ -376,38 +467,40 @@ function tryEnterExit(){
       const d = Math.hypot(c.x-P.x, c.z-P.z);
       if(d < bd){ bd = d; best = c; }
     }
-    if(best){ P.inCar = true; P.car = best; best.isPolice = false;
+    if(best){ P.inCar = true; P.car = best;
       document.getElementById('speedo').style.display = 'block'; }
   }
 }
 
-// ===== Состояние игры =====
-let money = 0, wanted = 0, gameStarted = false;
+// ===== Состояние =====
+let money = 0, wanted = 0, gameStarted = false, policeTimer = 0, night = 0;
 const el = id => document.getElementById(id);
-
 document.getElementById('playBtn').onclick = ()=>{
   document.getElementById('menu').style.display = 'none';
   gameStarted = true;
+  initAudio();
   clock.start();
 };
 
 // ===== Полиция =====
-let policeTimer = 0;
 function spawnPolice(){
-  const ang = Math.random()*Math.PI*2;
-  const d = 90;
-  const x = P.x + Math.cos(ang)*d, z = P.z + Math.sin(ang)*d;
-  const car = makeCar(
-    Math.max(-half+8, Math.min(half-8, x)),
-    Math.max(-half+8, Math.min(half-8, z)), true);
+  const ang = Math.random()*Math.PI*2, d = 90;
+  const x = Math.max(-half+8, Math.min(half-8, P.x + Math.cos(ang)*d));
+  const z = Math.max(-half+8, Math.min(half-8, P.z + Math.sin(ang)*d));
+  const car = makeCar(x, z, true);
   car.police = true;
 }
+function busted(){
+  wanted = 0;
+  money = Math.max(0, money-100);
+  for(let i=cars.length-1; i>=0; i--){
+    if(cars[i].police){ scene.remove(cars[i].mesh); cars.splice(i,1); }
+  }
+  el('mission').textContent = 'Тебя поймали! −$100';
+  setTimeout(()=> el('mission').textContent = '', 3000);
+}
 
-// ===== Игровой цикл =====
-const clock = new THREE.Clock(false);
-let fpsAcc = 0, fpsN = 0, fpsT = 0;
-const tmpV = new THREE.Vector3();
-
+// ===== Коллизии =====
 function collide(x, z, r){
   for(const b of buildings){
     if(Math.abs(x-b.position.x) < b.geometry.parameters.width/2 + r &&
@@ -416,8 +509,40 @@ function collide(x, z, r){
   return false;
 }
 
+// ===== Игровой цикл =====
+const clock = new THREE.Clock(false);
+const tmpV = new THREE.Vector3();
+const DAY_LEN = 240;
+let fpsAcc = 0, fpsN = 0;
+const mctx = document.getElementById('minimap').getContext('2d');
+let mapFrame = 0;
+
 function update(dt){
   const t = clock.elapsedTime;
+
+  // --- день/ночь ---
+  const dayT = (0.18 + t/DAY_LEN) % 1;
+  const ang = dayT * Math.PI * 2;
+  const elev = Math.sin(ang);
+  const e = Math.max(0, elev);
+  night = 1 - Math.min(1, e*3);
+  const skyDay = new THREE.Color(0x8fc4ff), skyNight = new THREE.Color(0x070b18), skyDusk = new THREE.Color(0xff8c4a);
+  const sky = skyNight.clone().lerp(skyDay, Math.pow(e, 0.6));
+  const duskF = Math.max(0, 1 - Math.abs(elev - 0.08)/0.15) * (elev > -0.1 ? 1 : 0);
+  sky.lerp(skyDusk, duskF*0.55);
+  scene.background = sky;
+  scene.fog.color = sky;
+  hemi.intensity = 0.22 + e*0.7;
+  sun.intensity = e*1.25 + 0.05;
+  sun.color.setHex(duskF > 0.3 ? 0xffb070 : 0xfff2d0);
+  starMat.opacity = Math.max(0, night - duskF*0.5) * 0.9;
+  sun.position.set(P.x + Math.cos(ang)*160, Math.max(8, elev*180), P.z + 50);
+  sunBall.position.set(P.x + Math.cos(ang)*400, elev*340, P.z + 130);
+  moonBall.position.set(P.x - Math.cos(ang)*400, -elev*340, P.z - 130);
+  sunBall.visible = elev > -0.15;
+  moonBall.visible = elev < 0.15;
+  for(const m of buildMats) m.emissiveIntensity = night*0.55;
+  lampMat.color.setHex(night > 0.4 ? 0xffe9a0 : 0x554a2a);
 
   // --- ввод ---
   let ix = 0, iz = 0;
@@ -433,14 +558,22 @@ function update(dt){
   if(!P.inCar){
     const sp = (keys.ShiftLeft ? 11 : 6) * (ilen>0.05 ? 1 : 0);
     if(ilen > 0.05){
-      const ang = Math.atan2(ix, iz);
-      P.yaw = ang;
-      const nx = P.x + Math.sin(ang)*sp*dt;
-      const nz = P.z + Math.cos(ang)*sp*dt;
-      if(!collide(nx, P.z, 0.5)) P.x = nx;
-      if(!collide(P.x, nz, 0.5)) P.z = nz;
+      const f = {x: Math.cos(camYaw), z: -Math.sin(camYaw)};
+      const r = {x: -f.z, z: f.x};
+      let mx = f.x*(-iz) + r.x*ix;
+      let mz = f.z*(-iz) + r.z*ix;
+      const ml = Math.hypot(mx, mz);
+      mx/=ml; mz/=ml;
+      P.yaw = Math.atan2(mx, mz);
+      const nx = P.x + mx*sp*dt;
+      const nz = P.z + mz*sp*dt;
+      const stuck = collide(P.x, P.z, 0.5);
+      if(stuck || !collide(nx, P.z, 0.5)) P.x = nx;
+      if(stuck || !collide(P.x, nz, 0.5)) P.z = nz;
       P.legPhase += dt*10;
     } else P.legPhase = 0;
+    P.x = Math.max(-half, Math.min(half, P.x));
+    P.z = Math.max(-half, Math.min(half, P.z));
     player.position.set(P.x, 0, P.z);
     player.rotation.y = P.yaw;
     legL.rotation.x = Math.sin(P.legPhase)*0.6;
@@ -458,8 +591,8 @@ function update(dt){
     if(Math.abs(c.speed) > 0.5){
       c.yaw -= ix * dt * 1.8 * Math.min(1, Math.abs(c.speed)/15) * Math.sign(c.speed);
     }
-    const nx = c.x + Math.cos(c.yaw)*c.speed*dt;
-    const nz = c.z - Math.sin(c.yaw)*c.speed*dt;
+    const nx = c.x + Math.sin(c.yaw)*c.speed*dt;
+    const nz = c.z + Math.cos(c.yaw)*c.speed*dt;
     if(!collide(nx, nz, 1.4)){ c.x = nx; c.z = nz; }
     else c.speed *= -0.3;
     c.x = Math.max(-half, Math.min(half, c.x));
@@ -468,27 +601,69 @@ function update(dt){
     c.mesh.rotation.y = c.yaw;
     P.x = c.x; P.z = c.z;
     player.position.set(c.x, 0, c.z);
-    player.visible = false;
     el('speedVal').textContent = Math.round(Math.abs(c.speed)*3.2);
-    document.getElementById('speedo').style.display = 'block';
 
     // сбиваем пешеходов
     for(const p of peds){
       if(!p.alive) continue;
       if(Math.hypot(p.mesh.position.x-c.x, p.mesh.position.z-c.z) < 2.2 && Math.abs(c.speed) > 6){
-        p.alive = false;
+        p.alive = false; p.respawnT = 25;
         p.mesh.rotation.z = Math.PI/2;
         p.mesh.position.y = 0.4;
         wanted = Math.min(5, wanted+1);
-        money += 0; // без награды за жесть
       }
     }
-  }
-  player.visible = !P.inCar;
 
-  // --- пешеходы ходят ---
+    // фары
+    const s = Math.sin(c.yaw), co = Math.cos(c.yaw);
+    const lx = -s*0, on = night > 0.3 ? 1.6 : 0;
+    headL.intensity = headR.intensity = on;
+    headL.position.set(c.x - co*0.6 + s*2.3, 0.8, c.z + s*0.6 + co*2.3);
+    headR.position.set(c.x + co*0.6 + s*2.3, 0.8, c.z - s*0.6 + co*2.3);
+    headL.target.position.set(c.x + s*25, 0.2, c.z + co*25);
+    headR.target.position.set(c.x + s*25, 0.2, c.z + co*25);
+
+    // звук двигателя
+    if(engineGain){
+      engineOsc.frequency.value = 45 + Math.abs(c.speed)*4.5;
+      engineGain.gain.value = 0.012 + Math.abs(c.speed)*0.0009;
+      engineFilter.frequency.value = 300 + Math.abs(c.speed)*22;
+    }
+
+    // камера за машиной
+    let diff = (c.yaw - Math.PI/2) - camYaw;
+    while(diff > Math.PI) diff -= Math.PI*2;
+    while(diff < -Math.PI) diff += Math.PI*2;
+    camYaw += diff * Math.min(1, dt*1.4);
+
+    // FOV от скорости
+    camera.fov = 70 + Math.min(14, Math.abs(c.speed)*0.28);
+    camera.updateProjectionMatrix();
+  }
+  if(!P.inCar){
+    player.visible = true;
+    headL.intensity = headR.intensity = 0;
+    if(engineGain) engineGain.gain.value = 0;
+    camera.fov = 70;
+    camera.updateProjectionMatrix();
+  } else player.visible = false;
+
+  // бибика
+  if(keys.KeyH && !hornWas){ beep(340, 0.35, 0.08); beep(430, 0.35, 0.06); }
+  hornWas = keys.KeyH;
+
+  // --- пешеходы ---
   for(const p of peds){
-    if(!p.alive) continue;
+    if(!p.alive){
+      p.respawnT -= dt;
+      if(p.respawnT <= 0){
+        const pt = randomRoadPoint();
+        p.mesh.position.set(pt.x, 0, pt.z);
+        p.mesh.rotation.z = 0;
+        p.alive = true;
+      }
+      continue;
+    }
     p.phase += dt*6;
     p.mesh.position.x += Math.cos(p.dir)*2*dt;
     p.mesh.position.z += Math.sin(p.dir)*2*dt;
@@ -499,56 +674,45 @@ function update(dt){
     p.mesh.children[0].rotation.x = Math.sin(p.phase)*0.3;
     if(!P.inCar && Math.hypot(p.mesh.position.x-P.x, p.mesh.position.z-P.z) < 1.2){
       wanted = Math.min(5, wanted+1);
-      p.alive = false; p.mesh.rotation.z = Math.PI/2;
+      p.alive = false; p.respawnT = 25;
+      p.mesh.rotation.z = Math.PI/2;
     }
   }
 
   // --- полиция ---
   if(wanted > 0){
     policeTimer -= dt;
-    const need = Math.max(1, wanted);
     const active = cars.filter(c=>c.police).length;
-    if(policeTimer <= 0 && active < need){
-      spawnPolice();
-      policeTimer = 3;
-    }
+    if(policeTimer <= 0 && active < wanted){ spawnPolice(); policeTimer = 3; }
   }
   for(let i=cars.length-1; i>=0; i--){
     const c = cars[i];
-    if(c.police){
-      c.blink += dt*6;
-      if(c.mesh.userData.lights){
-        c.mesh.userData.lights[0].material.color.setHex((c.blink|0)%2 ? 0xff2222 : 0x550000);
-        c.mesh.userData.lights[1].material.color.setHex((c.blink|0)%2 ? 0x2255ff : 0x001155);
-      }
-      const dx = P.x-c.x, dz = P.z-c.z, d = Math.hypot(dx,dz);
-      const want = Math.atan2(-dz, dx);
-      let diff = want - c.yaw;
-      while(diff > Math.PI) diff -= Math.PI*2;
-      while(diff < -Math.PI) diff += Math.PI*2;
-      c.yaw += Math.max(-2*dt, Math.min(2*dt, diff));
-      const sp = wanted >= 3 ? 30 : 22;
-      c.speed += (sp - c.speed)*dt*0.8;
-      const nx = c.x + Math.cos(c.yaw)*c.speed*dt;
-      const nz = c.z - Math.sin(c.yaw)*c.speed*dt;
-      if(!collide(nx, nz, 1.4)){ c.x = nx; c.z = nz; } else { c.yaw += dt*3; }
-      c.mesh.position.set(c.x, 0, c.z);
-      c.mesh.rotation.y = c.yaw;
-      if(d < 2.6 && !P.inCar){
-        wanted = 0;
-        money = Math.max(0, money-100);
-        for(const cc of cars) if(cc.police){ scene.remove(cc.mesh); cars.splice(cars.indexOf(cc),1); i--; }
-        el('mission').textContent = 'Тебя поймали! −$100';
-        setTimeout(()=> el('mission').textContent = '', 3000);
-      }
+    if(!c.police) continue;
+    c.blink += dt*6;
+    if(c.mesh.userData.lights){
+      c.mesh.userData.lights[0].material.color.setHex((c.blink|0)%2 ? 0xff2222 : 0x550000);
+      c.mesh.userData.lights[1].material.color.setHex((c.blink|0)%2 ? 0x2255ff : 0x001155);
     }
+    const dx = P.x-c.x, dz = P.z-c.z, d = Math.hypot(dx,dz);
+    const want = Math.atan2(dx, dz);
+    let diff = want - c.yaw;
+    while(diff > Math.PI) diff -= Math.PI*2;
+    while(diff < -Math.PI) diff += Math.PI*2;
+    c.yaw += Math.max(-2*dt, Math.min(2*dt, diff));
+    const sp = wanted >= 3 ? 30 : 22;
+    c.speed += (sp - c.speed)*dt*0.8;
+    const nx = c.x + Math.sin(c.yaw)*c.speed*dt;
+    const nz = c.z + Math.cos(c.yaw)*c.speed*dt;
+    if(!collide(nx, nz, 1.4)){ c.x = nx; c.z = nz; } else { c.yaw += dt*3; }
+    c.mesh.position.set(c.x, 0, c.z);
+    c.mesh.rotation.y = c.yaw;
+    if(!P.inCar && d < 2.6) busted();
+    else if(P.inCar && d < 3.4 && Math.abs(P.car.speed) < 3) busted();
   }
   if(wanted === 0){
     for(let i=cars.length-1; i>=0; i--){
       const c = cars[i];
-      if(c.police && Math.hypot(c.x-P.x, c.z-P.z) > 60){
-        scene.remove(c.mesh); cars.splice(i,1);
-      }
+      if(c.police && Math.hypot(c.x-P.x, c.z-P.z) > 60){ scene.remove(c.mesh); cars.splice(i,1); }
     }
   }
 
@@ -563,14 +727,12 @@ function update(dt){
       setTimeout(()=> el('mission').textContent = '', 1200);
     }
   }
-  if(cashList.length < 6){
-    const m = new THREE.Mesh(cashGeo, cashMat);
-    m.position.set((Math.random()-0.5)*worldSize*0.8, 0.6, (Math.random()-0.5)*worldSize*0.8);
-    scene.add(m); cashList.push(m);
-  }
+  if(cashList.length < 6) spawnCash();
 
   el('money').textContent = money;
   el('stars').textContent = wanted ? '★'.repeat(wanted) : '';
+  const hh = Math.floor(dayT*24), mm = Math.floor((dayT*24 - hh)*60);
+  el('clock').textContent = '🕗 ' + String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0');
 
   // --- камера ---
   const targetDist = P.inCar ? 12 : camDist;
@@ -579,19 +741,57 @@ function update(dt){
   const cy = 2 + Math.sin(camPitch)*targetDist;
   camera.position.lerp(tmpV.set(cx, cy, cz), Math.min(1, dt*8));
   camera.lookAt(P.x, P.inCar? 1.5 : 1.8, P.z);
-  sun.position.set(P.x+80, 140, P.z+60);
   sun.target.position.set(P.x, 0, P.z);
-  sun.target.updateMatrixWorld();
-  scene.add(sun.target);
+}
+
+// ===== Мини-карта =====
+function drawMinimap(){
+  const S = 150, view = 170, k = S/view;
+  mctx.clearRect(0,0,S,S);
+  mctx.fillStyle = '#101822';
+  mctx.fillRect(0,0,S,S);
+  mctx.save();
+  mctx.translate(S/2, S/2);
+  mctx.scale(k, k);
+  mctx.translate(-P.x, -P.z);
+  mctx.fillStyle = '#2e2e36';
+  for(let i=0; i<=gridN; i++){
+    const p = ROAD0 + i*cell;
+    mctx.fillRect(-half, p-CITY.road/2, worldSize, CITY.road);
+    mctx.fillRect(p-CITY.road/2, -half, CITY.road, worldSize);
+  }
+  mctx.fillStyle = '#3d4657';
+  for(const b of buildings){
+    mctx.fillRect(b.position.x - b.geometry.parameters.width/2,
+                  b.position.z - b.geometry.parameters.depth/2,
+                  b.geometry.parameters.width, b.geometry.parameters.depth);
+  }
+  mctx.fillStyle = '#3f3';
+  for(const m of cashList){
+    mctx.beginPath(); mctx.arc(m.position.x, m.position.z, 2.2, 0, 7); mctx.fill();
+  }
+  mctx.fillStyle = '#f33';
+  for(const c of cars){
+    if(!c.police) continue;
+    mctx.beginPath(); mctx.arc(c.x, c.z, 2.6, 0, 7); mctx.fill();
+  }
+  mctx.save();
+  mctx.translate(P.x, P.z);
+  mctx.rotate(-P.yaw + Math.PI);
+  mctx.fillStyle = '#fff';
+  mctx.beginPath();
+  mctx.moveTo(0, -5); mctx.lineTo(3.6, 4); mctx.lineTo(-3.6, 4);
+  mctx.closePath(); mctx.fill();
+  mctx.restore();
+  mctx.restore();
 }
 
 function loop(){
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, clock.getDelta());
   if(gameStarted) update(dt);
-
   renderer.render(scene, camera);
-
+  if(gameStarted && (++mapFrame % 3 === 0)) drawMinimap();
   fpsAcc += dt; fpsN++;
   if(fpsAcc >= 0.5){
     el('fps').textContent = Math.round(fpsN/fpsAcc);
