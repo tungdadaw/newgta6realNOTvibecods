@@ -303,7 +303,8 @@ const legR = legL.clone(); legR.position.x = 0.22; player.add(legR);
 const gun = new THREE.Mesh(new THREE.BoxGeometry(0.12,0.18,0.55), new THREE.MeshLambertMaterial({color:0x181818}));
 gun.position.set(0.45,1.45,0.32); gun.visible = false; player.add(gun);
 scene.add(player);
-const P = { x: ROAD0 + 3*cell + 3, z: ROAD0 + 3*cell + 3, yaw: 0, inCar: false, legPhase: 0, car: null };
+const P = { x: ROAD0 + 3*cell + 3, z: ROAD0 + 3*cell + 3, y: 0, vy: 0, yaw: 0, inCar: false, legPhase: 0, car: null };
+let jumpWas = false;
 
 // ===== Фары игрока =====
 const headL = new THREE.SpotLight(0xfff2c0, 0, 60, 0.55, 0.5, 1.2);
@@ -359,9 +360,20 @@ function randomRoadPoint(){
 }
 for(let i=0;i<26;i++){ const p = randomRoadPoint(); makeCar(p.x, p.z); }
 
-// ===== Пешеходы =====
+// ===== Пешеходы-NPC с машиной состояний =====
 const peds = [];
 const pedCols = [0xe0b080,0x8a6a4a,0xc0c0c0,0x604060,0x3a5a3a,0xd0d060];
+function pickDest(p){
+  for(let i=0;i<10;i++){
+    const a = Math.random()*Math.PI*2, r = 8 + Math.random()*14;
+    const x = p.mesh.position.x + Math.cos(a)*r;
+    const z = p.mesh.position.z + Math.sin(a)*r;
+    if(Math.abs(x) < half-4 && Math.abs(z) < half-4 && !collide(x, z, 1)){
+      p.dest = {x, z}; return;
+    }
+  }
+  p.dest = {x:(Math.random()-0.5)*worldSize*0.7, z:(Math.random()-0.5)*worldSize*0.7};
+}
 for(let i=0;i<30;i++){
   const g = new THREE.Group();
   const mat = new THREE.MeshLambertMaterial({color:pedCols[Math.random()*pedCols.length|0]});
@@ -369,10 +381,17 @@ for(let i=0;i<30;i++){
   t.position.y = 1.15; t.castShadow = true; g.add(t);
   const h = new THREE.Mesh(new THREE.BoxGeometry(0.4,0.4,0.4), skinMat);
   h.position.y = 1.85; h.castShadow = true; g.add(h);
-  const p = randomRoadPoint();
-  g.position.set(p.x, 0, p.z);
+  const pl = new THREE.Mesh(new THREE.BoxGeometry(0.24,0.85,0.24), new THREE.MeshLambertMaterial({color:0x2a2a35}));
+  pl.position.set(-0.18,0.42,0); pl.castShadow = true; g.add(pl);
+  const pr = pl.clone(); pr.position.x = 0.18; g.add(pr);
+  const pt = randomRoadPoint();
+  g.position.set(pt.x, 0, pt.z);
   scene.add(g);
-  const ped = {mesh:g, dir:Math.random()*Math.PI*2, alive:true, phase:Math.random()*10, respawnT:0};
+  const ped = {
+    mesh:g, legs:[pl, pr], dir:Math.random()*Math.PI*2,
+    state:'idle', stateT:Math.random()*2, dest:null,
+    alive:true, phase:Math.random()*10, respawnT:0
+  };
   g.userData.ped = ped;
   peds.push(ped);
 }
@@ -540,17 +559,39 @@ function tryEnterExit(){
 // ===== Состояние =====
 let money = 0, wanted = 0, gameStarted = false, policeTimer = 0, night = 0;
 let health = 100, weapon = 0, ammo = 12, fireCd = 0, mouseFire = false, muzzleT = 0;
+let lastShotT = -10;
+const lastShotPos = {x:0, z:0};
 const MAG = 12;
 const el = id => document.getElementById(id);
+// ===== Событийный HUD: DOM трогается только при изменении =====
+const HUD = {
+  _money: null, _stars: '', _weapon: '', _clock: '', _fps: null, _hp: 100,
+  setMoney(v){ if(this._money !== v){ this._money = v; el('money').textContent = v; } },
+  setStars(v){ const s = '★'.repeat(v); if(this._stars !== s){ this._stars = s; el('stars').textContent = s; } },
+  setWeapon(w, a){
+    const t = w === 1 ? '🔫 Пистолет ' + a : '👊 Кулаки';
+    if(this._weapon !== t){ this._weapon = t; el('weaponBox').textContent = t; }
+    const show = (w === 1 && !P.inCar);
+    const disp = show ? 'block' : 'none';
+    if(el('crosshair').style.display !== disp) el('crosshair').style.display = disp;
+  },
+  setClock(s){ if(this._clock !== s){ this._clock = s; el('clock').textContent = s; } },
+  setFps(v){ if(this._fps !== v){ this._fps = v; el('fps').textContent = v; } },
+  tickHealth(dt){
+    const target = Math.max(0, health);
+    if(Math.abs(this._hp - target) > 0.3){
+      this._hp += (target - this._hp) * Math.min(1, dt*5);
+      el('healthBar').style.width = this._hp + '%';
+      el('healthBar').style.background = this._hp > 50 ? '#3f3' : this._hp > 25 ? '#ff3' : '#f33';
+    }
+  }
+};
 function setWeapon(w){
   weapon = w;
   gun.visible = (w === 1 && !P.inCar);
-  refreshWeaponHud();
+  HUD.setWeapon(weapon, ammo);
 }
-function refreshWeaponHud(){
-  el('weaponBox').textContent = weapon === 1 ? '🔫 Пистолет ' + ammo : '👊 Кулаки';
-  el('crosshair').style.display = (weapon === 1 && !P.inCar) ? 'block' : 'none';
-}
+function refreshWeaponHud(){ HUD.setWeapon(weapon, ammo); }
 function flashMission(txt){
   el('mission').textContent = txt;
   setTimeout(()=> el('mission').textContent = '', 1500);
@@ -637,6 +678,7 @@ function tryFire(){
   muzzleLight.position.set(P.x, 1.6, P.z);
   muzzleLight.intensity = 3;
   muzzleT = 0.06;
+  lastShotT = clock.elapsedTime; lastShotPos.x = P.x; lastShotPos.z = P.z;
   player.visible = true;
   P.yaw = Math.atan2(dir.x, dir.z);
   player.rotation.y = P.yaw;
@@ -732,28 +774,41 @@ function update(dt){
 
   // --- пешком ---
   if(!P.inCar){
-    const sp = (keys.ShiftLeft ? 11 : 6) * (ilen>0.05 ? 1 : 0);
+    // --- физика: гравитация, прыжок, проверка земли ---
+    const grounded = P.y <= 0.001;
+    P.vy -= 25 * dt;
+    if(P.y + P.vy*dt <= 0){ P.y = 0; P.vy = 0; }
+    else P.y += P.vy * dt;
+    if(keys.Space && !jumpWas && grounded) P.vy = Math.sqrt(2 * 25 * 1.4);
+    jumpWas = keys.Space;
+    const airK = grounded ? 1 : 0.55;
+    const prevX = P.x, prevZ = P.z;
     if(ilen > 0.05){
+      // направление относительно камеры, нормализованное (без ускорения по диагонали)
       const f = {x: Math.cos(camYaw), z: -Math.sin(camYaw)};
       const r = {x: -f.z, z: f.x};
       let mx = f.x*(-iz) + r.x*ix;
       let mz = f.z*(-iz) + r.z*ix;
       const ml = Math.hypot(mx, mz);
-      mx/=ml; mz/=ml;
+      mx /= ml; mz /= ml;
       P.yaw = Math.atan2(mx, mz);
+      const sp = (keys.ShiftLeft ? 11 : 6) * airK;
       const nx = P.x + mx*sp*dt;
       const nz = P.z + mz*sp*dt;
       const stuck = collide(P.x, P.z, 0.5);
       if(stuck || !collide(nx, P.z, 0.5)) P.x = nx;
       if(stuck || !collide(P.x, nz, 0.5)) P.z = nz;
-      P.legPhase += dt*10;
-    } else P.legPhase = 0;
+    }
     P.x = Math.max(-half, Math.min(half, P.x));
     P.z = Math.max(-half, Math.min(half, P.z));
-    player.position.set(P.x, 0, P.z);
+    // анимация ног от реальной скорости движения
+    const realSpeed = Math.hypot(P.x-prevX, P.z-prevZ) / Math.max(dt, 0.001);
+    P.legPhase += realSpeed * dt * 2.4;
+    player.position.set(P.x, P.y, P.z);
     player.rotation.y = P.yaw;
-    legL.rotation.x = Math.sin(P.legPhase)*0.6;
-    legR.rotation.x = -Math.sin(P.legPhase)*0.6;
+    const swing = Math.min(0.7, realSpeed * 0.13);
+    legL.rotation.x = Math.sin(P.legPhase) * swing;
+    legR.rotation.x = -Math.sin(P.legPhase) * swing;
   }
   // --- в машине ---
   else {
@@ -775,7 +830,7 @@ function update(dt){
     c.z = Math.max(-half, Math.min(half, c.z));
     c.mesh.position.set(c.x, 0, c.z);
     c.mesh.rotation.y = c.yaw;
-    P.x = c.x; P.z = c.z;
+    P.x = c.x; P.z = c.z; P.y = 0; P.vy = 0;
     player.position.set(c.x, 0, c.z);
     el('speedVal').textContent = Math.round(Math.abs(c.speed)*3.2);
 
@@ -834,35 +889,79 @@ function update(dt){
   if(muzzleT <= 0) muzzleLight.intensity = 0;
   if(mouseFire || keys.KeyF) tryFire();
 
-  // HUD здоровья
-  el('healthBar').style.width = Math.max(0, health) + '%';
-  el('healthBar').style.background = health > 50 ? '#3f3' : health > 25 ? '#ff3' : '#f33';
+  // HUD обновляется только при изменениях
+  HUD.tickHealth(dt);
 
-  // --- пешеходы ---
+  // --- пешеходы: машина состояний idle / wander / react ---
   for(const p of peds){
+    const m = p.mesh;
     if(!p.alive){
       p.respawnT -= dt;
       if(p.respawnT <= 0){
         const pt = randomRoadPoint();
-        p.mesh.position.set(pt.x, 0, pt.z);
-        p.mesh.rotation.z = 0;
+        m.position.set(pt.x, 0, pt.z);
+        m.rotation.z = 0;
         p.alive = true;
+        p.state = 'idle'; p.stateT = 1;
       }
       continue;
     }
-    p.phase += dt*6;
-    p.mesh.position.x += Math.cos(p.dir)*2*dt;
-    p.mesh.position.z += Math.sin(p.dir)*2*dt;
-    if(Math.random() < 0.01) p.dir += (Math.random()-0.5)*2;
-    p.mesh.position.x = Math.max(-half, Math.min(half, p.mesh.position.x));
-    p.mesh.position.z = Math.max(-half, Math.min(half, p.mesh.position.z));
-    p.mesh.rotation.y = -p.dir;
-    p.mesh.children[0].rotation.x = Math.sin(p.phase)*0.3;
-    if(!P.inCar && Math.hypot(p.mesh.position.x-P.x, p.mesh.position.z-P.z) < 1.2){
-      wanted = Math.min(5, wanted+1);
-      p.alive = false; p.respawnT = 25;
-      p.mesh.rotation.z = Math.PI/2;
+    const distP = Math.hypot(m.position.x-P.x, m.position.z-P.z);
+    const heardShot = (clock.elapsedTime - lastShotT < 1.5) &&
+                      Math.hypot(m.position.x-lastShotPos.x, m.position.z-lastShotPos.z) < 30;
+    if((wanted > 0 && distP < 18) || distP < 3 || heardShot){
+      if(p.state !== 'react'){ p.state = 'react'; p.stateT = 5 + Math.random()*3; }
     }
+    let speed = 0;
+    if(p.state === 'idle'){
+      p.stateT -= dt;
+      p.mesh.rotation.y += Math.sin(clock.elapsedTime*0.8 + p.phase)*dt*0.5;
+      if(p.stateT <= 0){ p.state = 'wander'; pickDest(p); }
+    } else if(p.state === 'wander'){
+      speed = 2;
+      if(!p.dest || Math.hypot(p.dest.x-m.position.x, p.dest.z-m.position.z) < 1.5){
+        p.state = 'idle'; p.stateT = 1 + Math.random()*2.5;
+      }
+    } else if(p.state === 'react'){
+      speed = 5.5;
+      p.stateT -= dt;
+      if(p.stateT <= 0){ p.state = 'wander'; pickDest(p); }
+    }
+    let moved = 0;
+    if(speed > 0){
+      let targetDir;
+      if(p.state === 'react'){
+        targetDir = Math.atan2(m.position.x - P.x, m.position.z - P.z)
+                  + Math.sin(clock.elapsedTime*3 + p.phase)*0.4;
+      } else {
+        targetDir = Math.atan2(p.dest.x - m.position.x, p.dest.z - m.position.z);
+      }
+      let d = targetDir - p.dir;
+      while(d > Math.PI) d -= Math.PI*2;
+      while(d < -Math.PI) d += Math.PI*2;
+      p.dir += Math.max(-3*dt, Math.min(3*dt, d));
+      const offs = [0, Math.PI/2, -Math.PI/2, Math.PI];
+      for(const off of offs){
+        const a = p.dir + off;
+        const nx = m.position.x + Math.cos(a)*speed*dt;
+        const nz = m.position.z + Math.sin(a)*speed*dt;
+        if(!collide(nx, nz, 0.4)){
+          m.position.x = nx; m.position.z = nz;
+          if(off !== 0) p.dir = a;
+          moved = speed;
+          break;
+        }
+      }
+      m.position.x = Math.max(-half, Math.min(half, m.position.x));
+      m.position.z = Math.max(-half, Math.min(half, m.position.z));
+    }
+    m.rotation.y = -p.dir;
+    // синхронизация анимации с реальной скоростью
+    p.phase += moved * dt * 3.2;
+    const sw = Math.min(0.8, moved * 0.2);
+    p.legs[0].rotation.x = Math.sin(p.phase) * sw;
+    p.legs[1].rotation.x = -Math.sin(p.phase) * sw;
+    m.position.y = Math.abs(Math.sin(p.phase)) * sw * 0.08;
   }
 
   // --- полиция ---
@@ -925,10 +1024,10 @@ function update(dt){
   }
   if(cashList.length < 6) spawnCash();
 
-  el('money').textContent = money;
-  el('stars').textContent = wanted ? '★'.repeat(wanted) : '';
+  HUD.setMoney(money);
+  HUD.setStars(wanted);
   const hh = Math.floor(dayT*24), mm = Math.floor((dayT*24 - hh)*60);
-  el('clock').textContent = '🕗 ' + String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0');
+  HUD.setClock('🕗 ' + String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0'));
 
   // --- камера ---
   const targetDist = P.inCar ? 12 : camDist;
@@ -990,7 +1089,7 @@ function loop(){
   if(gameStarted && (++mapFrame % 3 === 0)) drawMinimap();
   fpsAcc += dt; fpsN++;
   if(fpsAcc >= 0.5){
-    el('fps').textContent = Math.round(fpsN/fpsAcc);
+    HUD.setFps(Math.round(fpsN/fpsAcc));
     fpsAcc = 0; fpsN = 0;
   }
 }
