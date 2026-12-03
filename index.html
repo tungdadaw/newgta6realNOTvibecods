@@ -3975,6 +3975,519 @@ const BigMap = {
     '<span>Клик — поставить метку Waypoint</span>';
 }
 
+// === [SECTION: ГЕОГРАФИЯ ЛЕОНИДЫ: ОСТРОВ, ОКЕАН, КАРТЫ] ===
+// ===== Единый источник географии: 3D-мир, радар и большая карта (M) строятся из объекта Leonida =====
+const LeonidaMap = { CK: new Float32Array(1440), world: {x0:-750, z0:-750, w:1500, h:1700}, canvas: null };
+for(let i=0; i<1440; i++){
+  const ang = (i/1440)*Math.PI*2 - Math.PI;
+  LeonidaMap.CK[i] = 1 + 0.04*Math.sin(2.3*ang + 1.1) + 0.03*Math.cos(1.7*ang - 0.6);
+}
+const Leonida = {
+  cx: -40, cz: -30, rx: 265, rz: 560,
+  lake: {x: -234, z: -10, r: 34},
+  bay:  {x: 150, z: -575, r: 140},
+  port: {x: 335, z: 80, r: 50},
+  keys: [ {x:-180, z:630, r:40}, {x:-70, z:700, r:36}, {x:35, z:762, r:38}, {x:135, z:815, r:28} ],
+  islets: [ {x:60, z:-620, r:16} ],
+  nd(x, z){
+    const dx = Math.abs(x - this.cx)/this.rx, dz = Math.abs(z - this.cz)/this.rz;
+    return Math.cbrt(dx*dx*dx + dz*dz*dz);
+  },
+  nd3(x, z){
+    const dx = Math.abs(x - this.cx)/this.rx, dz = Math.abs(z - this.cz)/this.rz;
+    return dx*dx*dx + dz*dz*dz;
+  },
+  coastK(x, z){
+    const ang = Math.atan2(z - this.cz, x - this.cx);
+    let i = Math.round((ang + Math.PI)/(Math.PI*2)*1439);
+    if(i < 0) i = 0;
+    if(i > 1439) i = 1439;
+    return LeonidaMap.CK[i];
+  },
+  isLand(x, z){
+    if(this.nd3(x, z) < Math.pow(this.coastK(x, z), 3)){
+      const b = this.bay;
+      return Math.hypot(x - b.x, z - b.z) >= b.r;
+    }
+    for(const k of this.keys) if(Math.hypot(x - k.x, z - k.z) < k.r) return true;
+    if(Math.hypot(x - this.port.x, z - this.port.z) < this.port.r) return true;
+    for(const s of this.islets) if(Math.hypot(x - s.x, z - s.z) < s.r) return true;
+    return false;
+  },
+  isShallow(x, z){
+    if(this.nd3(x, z) < Math.pow(this.coastK(x, z) + 0.09, 3)) return true;
+    for(const k of this.keys) if(Math.hypot(x - k.x, z - k.z) < k.r + 34) return true;
+    if(Math.hypot(x - this.port.x, z - this.port.z) < this.port.r + 34) return true;
+    for(const s of this.islets) if(Math.hypot(x - s.x, z - s.z) < s.r + 20) return true;
+    return false;
+  }
+};
+// ===== Перенос болот Леониды на юго-запад острова (вода, камыши, аллигаторы, птицы, фламинго, еноты) =====
+SWAMP.x = -120; SWAMP.z = 350; SWAMP.w = 150; SWAMP.d = 170;
+water.geometry.dispose();
+water.geometry = new THREE.PlaneGeometry(SWAMP.w, SWAMP.d);
+water.position.set(SWAMP.x, 0.05, SWAMP.z);
+scene.traverse(o => {
+  if(o.material === reedMat) o.position.set(SWAMP.x + (Math.random() < 0.5 ? -1 : 1)*(SWAMP.w/2 - Math.random()*6), 0.8, SWAMP.z + (Math.random()-0.5)*SWAMP.d);
+});
+for(const g of gators){
+  g.mesh.position.set(SWAMP.x + (Math.random()-0.5)*SWAMP.w*0.8, 0, SWAMP.z + (Math.random()-0.5)*SWAMP.d*0.8);
+}
+for(const b of birds){
+  b.cx = SWAMP.x - 20 - Math.random()*40;
+  b.cz = SWAMP.z + (Math.random()-0.5)*SWAMP.d*0.8;
+}
+for(const f of flamingos){
+  f.mesh.position.set(SWAMP.x - SWAMP.w/2 + 6 + Math.random()*14, 0, SWAMP.z + (Math.random()-0.5)*SWAMP.d*0.8);
+}
+for(const rc of raccoons){
+  rc.mesh.position.set(SWAMP.x - SWAMP.w/2 - 14 + Math.random()*16, 0, SWAMP.z + (Math.random()-0.5)*SWAMP.d*0.9);
+}
+// ===== Оушен-Драйв: пляж, отели, карнизы, вывески и пальмы сдвигаются на восточный берег (+61 по X) =====
+const ODDX = 61;
+scene.traverse(o => {
+  const pm = o.geometry && o.geometry.parameters;
+  if(pm){
+    if(o.material && o.material.map === texSand && pm.width === 46) o.position.x += ODDX;
+    else if(pm.width === 13 && pm.depth === 9) o.position.x += ODDX;
+    else if(pm.width === 14 && pm.height === 0.5 && pm.depth === 10) o.position.x += ODDX;
+    else if(pm.width === 10 && pm.height === 2.5) o.position.x += ODDX;
+  } else if(o.children && o.children.length){
+    for(const c of o.children){
+      if(c.geometry && c.geometry.parameters && c.geometry.parameters.radiusTop === 0.18){ o.position.x += ODDX; break; }
+    }
+  }
+});
+// ===== Пейнтер карты Леониды: 1024x1160, мир 1500x1700 (x: -750..750, z: -750..950) =====
+{
+  const W = 1024, H = 1160, X0 = -750, Z0 = -750;
+  const sxs = W/1500, szs = H/1700;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const img = g.createImageData(W, H);
+  const D = img.data;
+  const C = hex => [(hex>>16)&255, (hex>>8)&255, hex&255];
+  const deep = C(0x0c4270), shal = C(0x25b6cf);
+  const sand = C(0xe8d9a8), lakeW = C(0x1f6f8f);
+  const cityA = C(0x7a7d8a), cityB = C(0x6e7280);
+  const swA = C(0x3a5c33), swB = C(0x2f4f2a);
+  const rockA = C(0x6e675e), rockB = C(0x9a9284);
+  const grA = C(0x4e7a3f), grB = C(0x3f6a34);
+  const mix = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
+  const MTS = [[-235,-470,52,78],[-150,-500,62,95],[-80,-460,44,60],[-210,-390,40,52],[-120,-380,55,70],[-45,-520,36,46]];
+  for(let py=0; py<H; py++){
+    const wz = Z0 + py/szs;
+    for(let px=0; px<W; px++){
+      const wx = X0 + px/sxs;
+      let col;
+      if(!Leonida.isLand(wx, wz)){
+        col = Leonida.isShallow(wx, wz) ? shal : deep;
+      } else {
+        const dl = Math.hypot(wx - Leonida.lake.x, wz - Leonida.lake.z);
+        if(dl < Leonida.lake.r) col = lakeW;
+        else if(dl < Leonida.lake.r + 6) col = sand;
+        else if(Math.abs(wx) < half && Math.abs(wz) < half){
+          col = ((px*7 + py*13) % 5) < 2.5 ? cityA : cityB;
+        }
+        else if(wx > 196 && Math.abs(wz) < 170) col = sand;
+        else {
+          let mt = -1;
+          for(const m of MTS){
+            const dd = Math.hypot(wx - m[0], wz - m[1])/m[2];
+            if(dd < 1){ mt = dd; break; }
+          }
+          if(mt >= 0) col = mix(rockB, rockA, mt);
+          else if(wx > SWAMP.x - SWAMP.w/2 && wx < SWAMP.x + SWAMP.w/2 && wz > SWAMP.z - SWAMP.d/2 && wz < SWAMP.z + SWAMP.d/2){
+            col = ((px*11 + py*3) % 7) < 3.5 ? swA : swB;
+          }
+          else {
+            let keySand = false;
+            for(const k of Leonida.keys) if(Math.hypot(wx - k.x, wz - k.z) < k.r) keySand = true;
+            if(keySand) col = sand;
+            else if(Leonida.nd3(wx, wz) > Math.pow(Leonida.coastK(wx, wz) - 0.05, 3)) col = sand;
+            else col = ((px*5 + py*17) % 9) < 4.5 ? grA : grB;
+          }
+        }
+      }
+      const i4 = (py*W + px)*4;
+      D[i4] = col[0]; D[i4+1] = col[1]; D[i4+2] = col[2]; D[i4+3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const mx = wx => (wx - X0)*sxs, mz = wz => (wz - Z0)*szs;
+  g.strokeStyle = '#2a6a6e'; g.lineWidth = 3;
+  for(let c=0; c<5; c++){
+    g.beginPath();
+    const zz = SWAMP.z - SWAMP.d/2 + 10 + c*(SWAMP.d - 20)/4;
+    g.moveTo(mx(SWAMP.x - SWAMP.w/2), mz(zz));
+    for(let xx = -SWAMP.w/2; xx <= SWAMP.w/2; xx += 15){
+      g.lineTo(mx(SWAMP.x + xx), mz(zz + Math.sin(xx*0.15 + c*2)*7));
+    }
+    g.stroke();
+  }
+  g.strokeStyle = '#d8d2c4'; g.lineWidth = Math.max(2, CITY.road*sxs);
+  for(let i2=0; i2<=gridN; i2++){
+    const p = ROAD0 + i2*cell;
+    g.beginPath(); g.moveTo(mx(-half), mz(p)); g.lineTo(mx(half), mz(p)); g.stroke();
+    g.beginPath(); g.moveTo(mx(p), mz(-half)); g.lineTo(mx(p), mz(half)); g.stroke();
+  }
+  g.lineWidth = 2;
+  g.beginPath(); g.moveTo(mx(-298), mz(-68)); g.lineTo(mx(-170), mz(-68)); g.stroke();
+  g.beginPath(); g.moveTo(mx(-298), mz(48)); g.lineTo(mx(-170), mz(48)); g.stroke();
+  g.beginPath(); g.moveTo(mx(-282), mz(-74)); g.lineTo(mx(-282), mz(54)); g.stroke();
+  g.beginPath(); g.moveTo(mx(-186), mz(-74)); g.lineTo(mx(-186), mz(54)); g.stroke();
+  g.beginPath(); g.moveTo(mx(-180), mz(-512)); g.lineTo(mx(10), mz(-512)); g.stroke();
+  g.beginPath(); g.moveTo(mx(-100), mz(-196)); g.lineTo(mx(-100), mz(-512)); g.stroke();
+  g.strokeStyle = '#b8b2a6'; g.lineWidth = 2;
+  for(const m of MTS){
+    g.beginPath();
+    for(let a2=0; a2<=Math.PI*2 + 0.01; a2 += 0.25){
+      const rr = m[2]*0.55 + (Math.sin(a2*4)*0.35 + 0.35)*m[2]*0.4;
+      const X2 = m[0] + Math.cos(a2)*rr, Z2 = m[1] + Math.sin(a2)*rr;
+      if(a2 === 0) g.moveTo(mx(X2), mz(Z2)); else g.lineTo(mx(X2), mz(Z2));
+    }
+    g.stroke();
+  }
+  g.strokeStyle = '#d8d2c4'; g.lineWidth = 3;
+  const line = (x1, z1, x2, z2) => { g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke(); };
+  line(225, 80, 300, 80);
+  line(-150, 450, -180, 600);
+  line(-148, 650, -98, 682);
+  line(-40, 717, 4, 744);
+  line(67, 779, 112, 803);
+  LeonidaMap.canvas = cv;
+}
+// ===== 3D-мир Леониды: океан, террейн, озеро, горы, дорога у озера, северный городок, порт, Кисы =====
+{
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(5200, 5400), new THREE.MeshLambertMaterial({color:0x0c4270}));
+  ocean.rotation.x = -Math.PI/2; ocean.position.set(0, -0.12, 100); scene.add(ocean);
+}
+const groundTex = new THREE.CanvasTexture(LeonidaMap.canvas);
+ground.geometry.dispose();
+ground.geometry = new THREE.PlaneGeometry(1500, 1700);
+ground.material = new THREE.MeshLambertMaterial({map: groundTex, color: 0xffffff});
+ground.position.z = 100;
+{
+  const lakeMesh = new THREE.Mesh(new THREE.CircleGeometry(Leonida.lake.r, 28),
+    new THREE.MeshLambertMaterial({color:0x1f6f8f, transparent:true, opacity:0.9}));
+  lakeMesh.rotation.x = -Math.PI/2; lakeMesh.position.set(Leonida.lake.x, 0.06, Leonida.lake.z); scene.add(lakeMesh);
+  const ringH = new THREE.MeshLambertMaterial({map: texRoadH});
+  const ringV = new THREE.MeshLambertMaterial({map: texRoadV});
+  const strip = (x, z, w, d, mat) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+    m.rotation.x = -Math.PI/2; m.position.set(x, 0.02, z); m.receiveShadow = true; scene.add(m);
+  };
+  strip(-234, -68, 128, 12, ringH);
+  strip(-234, 48, 128, 12, ringH);
+  strip(-282, -10, 12, 128, ringV);
+  strip(-186, -10, 12, 128, ringV);
+  const hCols = [0xd8cfc0, 0xc9b8a6, 0xbfc7d0, 0xd0c2b2, 0xc4cfd8, 0xd8c2a8, 0xcab89a];
+  const hPos = [[-262,20],[-272,-4],[-262,-28],[-234,-78],[-234,58],[-206,20],[-206,-28]];
+  hPos.forEach((p, i) => {
+    const hm = new THREE.Mesh(new THREE.BoxGeometry(6, 5, 6), new THREE.MeshLambertMaterial({color:hCols[i]}));
+    hm.position.set(p[0], 2.5, p[1]); hm.castShadow = hm.receiveShadow = true;
+    scene.add(hm); buildings.push(hm);
+  });
+}
+{
+  const rockCv = document.createElement('canvas'); rockCv.width = 128; rockCv.height = 128;
+  const rg = rockCv.getContext('2d');
+  rg.fillStyle = '#6e675e'; rg.fillRect(0, 0, 128, 128);
+  for(let i=0; i<400; i++){
+    rg.fillStyle = Math.random() < 0.5 ? '#7a736a' : '#615a52';
+    rg.fillRect(Math.random()*128|0, Math.random()*128|0, 3, 2);
+  }
+  rg.strokeStyle = 'rgba(225,220,205,0.45)'; rg.lineWidth = 3;
+  rg.beginPath();
+  for(let y=8; y<128; y += 12){
+    for(let x=0; x<=128; x += 16){
+      rg.moveTo(x + Math.sin(y*0.2)*5, y);
+      rg.lineTo(x + 8 + Math.sin(y*0.2)*5, y);
+    }
+  }
+  rg.stroke();
+  const rockTex = new THREE.CanvasTexture(rockCv);
+  rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping;
+  rockTex.repeat.set(3, 2);
+  const rockMat = new THREE.MeshLambertMaterial({map: rockTex});
+  const MTS = [[-235,-470,52,78],[-150,-500,62,95],[-80,-460,44,60],[-210,-390,40,52],[-120,-380,55,70],[-45,-520,36,46]];
+  for(const m of MTS){
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(m[2], m[3], 7), rockMat);
+    cone.position.set(m[0], m[3]/2 - 2, m[1]);
+    cone.castShadow = cone.receiveShadow = true;
+    scene.add(cone);
+    const col = new THREE.Mesh(new THREE.BoxGeometry(m[2]*0.9, m[3], m[2]*0.9), new THREE.MeshLambertMaterial());
+    col.position.set(m[0], m[3]/2, m[1]);
+    col.visible = false;
+    scene.add(col); buildings.push(col);
+  }
+  const nr1 = new THREE.Mesh(new THREE.PlaneGeometry(190, 12), new THREE.MeshLambertMaterial({map: texRoadH}));
+  nr1.rotation.x = -Math.PI/2; nr1.position.set(-85, 0.02, -512); nr1.receiveShadow = true; scene.add(nr1);
+  const nr2 = new THREE.Mesh(new THREE.PlaneGeometry(12, 316), new THREE.MeshLambertMaterial({map: texRoadV}));
+  nr2.rotation.x = -Math.PI/2; nr2.position.set(-100, 0.02, -354); nr2.receiveShadow = true; scene.add(nr2);
+  const tCols = [0xd8cfc0, 0xc9b8a6, 0xbfc7d0, 0xd0c2b2, 0xc4cfd8, 0xd8c2a8];
+  const tPos = [[-160,-500],[-128,-522],[-96,-500],[-64,-522],[-128,-546],[-64,-546]];
+  tPos.forEach((p, i) => {
+    const hm = new THREE.Mesh(new THREE.BoxGeometry(7, 4.5, 7), new THREE.MeshLambertMaterial({color:tCols[i]}));
+    hm.position.set(p[0], 2.25, p[1]); hm.castShadow = hm.receiveShadow = true;
+    scene.add(hm); buildings.push(hm);
+  });
+  const islet = Leonida.islets[0];
+  const isleM = new THREE.Mesh(new THREE.CylinderGeometry(islet.r, islet.r*1.2, 0.4, 14), new THREE.MeshLambertMaterial({color:0xdfd3a0}));
+  isleM.position.set(islet.x, 0, islet.z); isleM.receiveShadow = true; scene.add(isleM);
+  const lh = new THREE.Group();
+  const lbase = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.4, 13, 10), new THREE.MeshLambertMaterial({color:0xe8e4da}));
+  lbase.position.y = 6.5; lh.add(lbase);
+  const lband = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 2.2, 10), new THREE.MeshLambertMaterial({color:0xc23a3a}));
+  lband.position.y = 6; lh.add(lband);
+  const ltop = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.5, 2, 8), new THREE.MeshLambertMaterial({color:0xc23a3a}));
+  ltop.position.y = 13.5; lh.add(ltop);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 6), new THREE.MeshBasicMaterial({color:0xffe9a8}));
+  lamp.position.y = 15; lh.add(lamp);
+  lh.position.set(islet.x, 0, islet.z); scene.add(lh);
+  const lcol = new THREE.Mesh(new THREE.BoxGeometry(4, 14, 4), new THREE.MeshLambertMaterial());
+  lcol.position.set(islet.x, 7, islet.z); lcol.visible = false;
+  scene.add(lcol); buildings.push(lcol);
+}
+function makePalm(px, pz){
+  const palm = new THREE.Group();
+  const trunkMat = new THREE.MeshLambertMaterial({color:0x8a6a42});
+  const leafMat = new THREE.MeshLambertMaterial({color:0x2f8f4a});
+  const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 6, 6), trunkMat);
+  tr.position.y = 3; tr.rotation.z = (Math.random()-0.5)*0.2; tr.castShadow = true; palm.add(tr);
+  for(let L=0; L<6; L++){
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.5), leafMat);
+    leaf.position.set(Math.cos(L/6*Math.PI*2)*1.1, 6, Math.sin(L/6*Math.PI*2)*1.1);
+    leaf.rotation.y = -L/6*Math.PI*2;
+    leaf.rotation.z = 0.45;
+    palm.add(leaf);
+  }
+  palm.position.set(px, 0, pz); scene.add(palm);
+}
+function makeBridge(x1, z1, x2, z2){
+  const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(7, 0.3, len + 8), new THREE.MeshLambertMaterial({color:0x8d8778}));
+  deck.position.set((x1+x2)/2, 0.12, (z1+z2)/2);
+  deck.rotation.y = Math.atan2(dx, dz);
+  scene.add(deck);
+  const n = Math.max(2, Math.round(len/18));
+  const pil = new THREE.MeshLambertMaterial({color:0x777165});
+  for(let i=0; i<=n; i++){
+    const t = i/n;
+    const p2 = new THREE.Mesh(new THREE.BoxGeometry(1.6, 3, 1.6), pil);
+    p2.position.set(x1 + dx*t, -0.5, z1 + dz*t); scene.add(p2);
+  }
+}
+{
+  const pi = Leonida.port;
+  const isle = new THREE.Mesh(new THREE.CylinderGeometry(pi.r, pi.r*1.18, 0.5, 22), new THREE.MeshLambertMaterial({color:0xcfc39a}));
+  isle.position.set(pi.x, 0, pi.z); isle.receiveShadow = true; scene.add(isle);
+  const wh = new THREE.Mesh(new THREE.BoxGeometry(14, 6, 10), new THREE.MeshLambertMaterial({color:0x4a5560}));
+  wh.position.set(pi.x - 12, 3, pi.z - 15); wh.castShadow = true;
+  scene.add(wh); buildings.push(wh);
+  const contCols = [0xc23a3a, 0x2d7ac2, 0x2ea85a, 0xc2a12d];
+  for(let i=0; i<6; i++){
+    const c = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, 2.2), new THREE.MeshLambertMaterial({color:contCols[i%4]}));
+    c.position.set(pi.x + 4 + (i%3)*4, 1.1, pi.z + 8 + ((i/3)|0)*3.2); c.castShadow = true; scene.add(c);
+  }
+  const craneMat = new THREE.MeshLambertMaterial({color:0xd8b23a});
+  for(const cx2 of [pi.x + 18, pi.x + 30]){
+    const leg1 = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 1), craneMat);
+    leg1.position.set(cx2, 5, pi.z - 28); scene.add(leg1);
+    const leg2 = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 1), craneMat);
+    leg2.position.set(cx2, 5, pi.z - 22); scene.add(leg2);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 16), craneMat);
+    beam.position.set(cx2, 10, pi.z - 25); scene.add(beam);
+  }
+  makeBridge(225, 80, 300, 80);
+  for(const k of Leonida.keys){
+    const isle = new THREE.Mesh(new THREE.CylinderGeometry(k.r, k.r*1.2, 0.4, 16), new THREE.MeshLambertMaterial({color:0xdfd3a0}));
+    isle.position.set(k.x, 0, k.z); isle.receiveShadow = true; scene.add(isle);
+    for(let i=0; i<4; i++){
+      makePalm(k.x + (Math.random()-0.5)*k.r*1.1, k.z + (Math.random()-0.5)*k.r*1.1);
+    }
+  }
+  makeBridge(-150, 450, -180, 600);
+  makeBridge(-148, 650, -98, 682);
+  makeBridge(-40, 717, 4, 744);
+  makeBridge(67, 779, 112, 803);
+}
+addPOI('peak', -150, -462, 0xffd27a);
+addPOI('keys', -70, 700, 0x7dffd0);
+makeBoat(SWAMP.x + 30, SWAMP.z + 40);
+makeJetSki(SWAMP.x - 20, SWAMP.z - 30);
+makeJetSki(30, 740);
+// ===== Плавание в океане и озере: inWater расширяется географией Леониды =====
+const _origInWaterGeo = inWater;
+inWater = function(x, z){
+  if(_origInWaterGeo(x, z)) return true;
+  if(Math.hypot(x - Leonida.lake.x, z - Leonida.lake.z) < Leonida.lake.r) return true;
+  return !Leonida.isLand(x, z) && Math.abs(x) < 720 && Math.abs(z - 100) < 820;
+};
+// ===== Катера и гидроциклы: режим открытого океана вне болот (без призывания в прямоугольник болота) =====
+const _origBoatsTickGeo = BoatsTick;
+BoatsTick = function(dt){
+  const c = P.inCar && P.car && P.car.boat ? P.car : null;
+  if(c){
+    const inSwamp = Math.abs(c.x - SWAMP.x) < SWAMP.w/2 - 5 && Math.abs(c.z - SWAMP.z) < SWAMP.d/2 - 5;
+    if(!inSwamp){
+      const t = clock.elapsedTime;
+      c.mesh.position.y = 0.06 + Math.sin(t*2.6)*0.08;
+      c.mesh.rotation.z = Math.sin(t*2.2)*0.03;
+      c.x = Math.max(-700, Math.min(700, c.x));
+      c.z = Math.max(-800, Math.min(900, c.z));
+      c.mesh.position.set(c.x, c.mesh.position.y, c.z);
+      if(Math.abs(c.speed) > 8 && Math.random() < dt*14){
+        const s = Math.sin(c.yaw), co = Math.cos(c.yaw);
+        GameFx.spawn(c.x - s*2.8 + (Math.random()-0.5), 0.5, c.z - co*2.8 + (Math.random()-0.5), 0xcfeaff, 0.35, 0.5, 1.6);
+      }
+      return;
+    }
+  }
+  _origBoatsTickGeo(dt);
+};
+// ===== Радар: подложка-террейн Леониды вместо чёрного фона, все маркеры сохранены =====
+const _origRadarGeo = drawMinimap;
+drawMinimap = function(){
+  const S = 150, view = 190, k = S/view, R = S/2 - 6;
+  const heading = P.inCar && P.car ? P.car.yaw : P.yaw;
+  mctx.clearRect(0, 0, S, S);
+  mctx.save();
+  mctx.beginPath(); mctx.arc(S/2, S/2, R, 0, 7); mctx.clip();
+  mctx.translate(S/2, S/2);
+  mctx.rotate(heading - Math.PI);
+  mctx.scale(k, k);
+  mctx.translate(-P.x, -P.z);
+  const LW = LeonidaMap.world;
+  mctx.drawImage(LeonidaMap.canvas, LW.x0, LW.z0, LW.w, LW.h);
+  mctx.fillStyle = '#565b66';
+  for(let i=0; i<=gridN; i++){
+    const p = ROAD0 + i*cell;
+    mctx.fillRect(-half, p - CITY.road/2, worldSize, CITY.road);
+    mctx.fillRect(p - CITY.road/2, -half, CITY.road, worldSize);
+  }
+  mctx.fillStyle = '#3d4657';
+  for(const b of buildings){
+    if(!b.visible) continue;
+    mctx.fillRect(b.position.x - b.geometry.parameters.width/2,
+                  b.position.z - b.geometry.parameters.depth/2,
+                  b.geometry.parameters.width, b.geometry.parameters.depth);
+  }
+  mctx.fillStyle = '#3f3';
+  for(const m of cashList){
+    mctx.beginPath(); mctx.arc(m.position.x, m.position.z, 2.2, 0, 7); mctx.fill();
+  }
+  mctx.fillStyle = '#f33';
+  for(const c of cars){
+    if(!c.police) continue;
+    mctx.beginPath(); mctx.arc(c.x, c.z, 2.6, 0, 7); mctx.fill();
+  }
+  mctx.restore();
+  mctx.fillStyle = 'rgba(4,7,14,.35)';
+  mctx.fillRect(0, 0, S, S);
+  const a = heading - Math.PI, ca = Math.cos(a), sa = Math.sin(a);
+  const proj = (wx, wz) => {
+    const dx = wx - P.x, dz = wz - P.z;
+    let sx = (dx*ca - dz*sa) * k, sy = (dx*sa + dz*ca) * k;
+    const len = Math.hypot(sx, sy);
+    let edge = false;
+    if(len > R - 8){ const f = (R - 8)/len; sx *= f; sy *= f; edge = true; }
+    return {x: S/2 + sx, y: S/2 + sy, edge};
+  };
+  const t = GPS.target();
+  if(t){
+    const p = proj(t.x, t.z);
+    mctx.strokeStyle = '#2de1ff'; mctx.lineWidth = 2.5;
+    mctx.beginPath(); mctx.moveTo(S/2, S/2); mctx.lineTo(p.x, p.y); mctx.stroke();
+  }
+  for(const poi of POIS){
+    const p = proj(poi.x, poi.z);
+    mctx.fillStyle = '#' + poi.color.toString(16).padStart(6, '0');
+    mctx.beginPath(); mctx.arc(p.x, p.y, p.edge ? 2 : 3, 0, 7); mctx.fill();
+  }
+  for(const c of cars){
+    if(!c.police) continue;
+    const p = proj(c.x, c.z);
+    const hy = Math.atan2(Math.sin(c.yaw)*ca + Math.cos(c.yaw)*sa, Math.sin(c.yaw)*ca - Math.cos(c.yaw)*sa);
+    mctx.fillStyle = 'rgba(255,60,60,.28)';
+    mctx.beginPath();
+    mctx.moveTo(p.x, p.y);
+    mctx.arc(p.x, p.y, 20, hy - 0.5 - Math.PI/2, hy + 0.5 - Math.PI/2);
+    mctx.closePath(); mctx.fill();
+  }
+  for(const g of Gangs.defs){
+    const p = proj(g.x, g.z);
+    mctx.fillStyle = '#' + g.color.toString(16).padStart(6, '0');
+    mctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
+  }
+  for(const r of Jumps.list){
+    const p = proj(r.x, r.z);
+    mctx.fillStyle = '#ffe14d';
+    mctx.beginPath(); mctx.moveTo(p.x, p.y - 3.5); mctx.lineTo(p.x + 3, p.y + 2.5); mctx.lineTo(p.x - 3, p.y + 2.5); mctx.closePath(); mctx.fill();
+  }
+  if(Waypoint.on){
+    const p = proj(Waypoint.x, Waypoint.z);
+    mctx.fillStyle = '#c85cff';
+    mctx.beginPath(); mctx.moveTo(p.x, p.y - 5); mctx.lineTo(p.x + 4, p.y); mctx.lineTo(p.x, p.y + 5); mctx.lineTo(p.x - 4, p.y); mctx.closePath(); mctx.fill();
+  }
+  mctx.strokeStyle = 'rgba(255,255,255,.28)'; mctx.lineWidth = 2;
+  mctx.beginPath(); mctx.arc(S/2, S/2, R, 0, 7); mctx.stroke();
+  mctx.fillStyle = '#fff'; mctx.strokeStyle = '#000'; mctx.lineWidth = 1;
+  mctx.beginPath();
+  mctx.moveTo(S/2, S/2 - 6); mctx.lineTo(S/2 + 4.2, S/2 + 5); mctx.lineTo(S/2, S/2 + 2.6); mctx.lineTo(S/2 - 4.2, S/2 + 5);
+  mctx.closePath(); mctx.fill(); mctx.stroke();
+};
+// ===== Большая карта (M): террейн Леониды как основа, все старые слои поверх =====
+const _origBigDrawGeo = BigMap.draw;
+BigMap.sc = function(){ return this.S/1750; };
+BigMap.draw = function(){
+  const g = el('bigMap').getContext('2d'), S = this.S, s = this.sc();
+  g.fillStyle = '#062038'; g.fillRect(0, 0, S, S);
+  const LW = LeonidaMap.world;
+  g.drawImage(LeonidaMap.canvas, this.wx(LW.x0), this.wx(LW.z0), LW.w*s, LW.h*s);
+  g.strokeStyle = '#d8d2c4'; g.lineWidth = Math.max(2, CITY.road*s);
+  for(let i=0; i<=gridN; i++){
+    const p = ROAD0 + i*cell;
+    g.beginPath(); g.moveTo(this.wx(-half), this.wx(p)); g.lineTo(this.wx(half), this.wx(p)); g.stroke();
+    g.beginPath(); g.moveTo(this.wx(p), this.wx(-half)); g.lineTo(this.wx(p), this.wx(half)); g.stroke();
+  }
+  g.fillStyle = '#2c3648';
+  for(const b of buildings){
+    if(!b.visible || !b.geometry.parameters || !b.geometry.parameters.width) continue;
+    const pr = b.geometry.parameters;
+    g.fillRect(this.wx(b.position.x - pr.width/2), this.wx(b.position.z - pr.depth/2), pr.width*s, pr.depth*s);
+  }
+  for(const gd of Gangs.defs){
+    g.fillStyle = '#' + gd.color.toString(16).padStart(6, '0') + (gd.owned ? '55' : '2e');
+    g.beginPath(); g.arc(this.wx(gd.x), this.wx(gd.z), gd.r*s, 0, 7); g.fill();
+  }
+  for(const r of Jumps.list){
+    g.fillStyle = '#ffe14d';
+    g.beginPath();
+    g.moveTo(this.wx(r.x), this.wx(r.z) - 6); g.lineTo(this.wx(r.x) + 5, this.wx(r.z) + 4); g.lineTo(this.wx(r.x) - 5, this.wx(r.z) + 4);
+    g.closePath(); g.fill();
+  }
+  g.font = 'bold 11px Arial'; g.textAlign = 'center';
+  for(const poi of POIS){
+    g.fillStyle = '#' + poi.color.toString(16).padStart(6, '0');
+    g.beginPath(); g.arc(this.wx(poi.x), this.wx(poi.z), 5, 0, 7); g.fill();
+    g.fillStyle = '#dfe6ff';
+    g.fillText(poi.kind.toUpperCase(), this.wx(poi.x), this.wx(poi.z) - 8);
+  }
+  if(Waypoint.on){
+    g.fillStyle = '#c85cff';
+    g.beginPath(); g.arc(this.wx(Waypoint.x), this.wx(Waypoint.z), 7, 0, 7); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
+  }
+  g.fillStyle = '#fff';
+  g.beginPath(); g.arc(this.wx(P.x), this.wx(P.z), 6, 0, 7); g.fill();
+  g.strokeStyle = '#000'; g.lineWidth = 1.5; g.stroke();
+};
+el('bigMapLegend').innerHTML +=
+  '<span><i style="background:#9a9284"></i>Горы / смотровая PEAK</span>' +
+  '<span><i style="background:#7dffd0"></i>Леонида-Кис</span>' +
+  '<span><i style="background:#25b6cf"></i>Мелководье</span>';
+
 // === [SECTION: НЕОНОВЫЕ ТРАМПЛИНЫ (STUNT JUMPS)] ===
 // ===== 4 трамплина: слоу-мо в воздухе, облёт камеры, денежный бонус =====
 const Jumps = {
