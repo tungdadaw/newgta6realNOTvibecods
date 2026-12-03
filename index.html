@@ -19,7 +19,7 @@
   #speedo span { font-size:14px; color:#bbb; }
   #mission { position:fixed; top:56px; left:10px; color:#ffe680; font-size:15px; text-shadow:1px 1px 2px #000; z-index:10; pointer-events:none; max-width:70%; }
   #minimap { position:fixed; left:14px; bottom:14px; width:150px; height:150px; border-radius:50%;
-             border:2px solid rgba(255,255,255,.35); z-index:10; pointer-events:none; opacity:.9; }
+             border:2px solid rgba(255,255,255,.35); z-index:10; pointer-events:auto; opacity:.9; }
   #healthWrap { width:130px; height:10px; background:rgba(0,0,0,.5); border-radius:5px; margin-top:4px; overflow:hidden; }
   #healthBar { width:100%; height:100%; background:#3f3; }
   #weaponBox { font-size:15px; color:#ddd; margin-top:3px; text-shadow:1px 1px 2px #000; }
@@ -5390,7 +5390,10 @@ const Campaign = {
     try{
       const s = JSON.parse(localStorage.getItem(this.key) || 'null');
       if(!s) return false;
-      this.ch = s.ch || 0; this.mi = s.mi || 0; this.stepIdx = s.step || 0;
+      this.ch = Math.min(Math.max(s.ch || 0, 0), CAMPAIGN_DATA.length - 1);
+      this.mi = s.mi || 0; this.stepIdx = s.step || 0;
+      const chd = CAMPAIGN_DATA[this.ch];
+      if(chd && this.mi >= chd.missions.length) this.mi = chd.missions.length - 1;
       this.relL = s.relL || 50; this.relJ = s.relJ || 50;
       this.character = s.character || 'Профессиональный';
       this.slimJim = !!s.slimJim; this.focus.energy = (typeof s.energy === 'number') ? s.energy : 100;
@@ -5403,9 +5406,14 @@ const Campaign = {
     this.buildUI();
     const had = this.load();
     if(!had){ this.ch = 0; this.mi = 2; this.stepIdx = 0; }
+    const keep = { ch:this.ch, mi:this.mi, step:this.stepIdx };
     this.track.style.display = 'block';
     this.enterChapter(this.ch, {tp:false, silent:had});
-    if(!had) this.startStep();
+    this.ch = keep.ch; this.mi = keep.mi; this.stepIdx = keep.step;
+    const mm = this.curMission();
+    if(mm && this.stepIdx >= mm.steps.length) this.stepIdx = 0;
+    this.state = 'active';
+    this.startStep();
   },
   enterChapter(idx, opts){
     opts = opts || {};
@@ -5467,7 +5475,10 @@ const Campaign = {
       if(st.type === 'poi'){
         let best = null, bd = 1e9;
         for(const p of POIS){ if(p.kind !== st.kind) continue; const d = Math.hypot(p.x - P.x, p.z - P.z); if(d < bd){ bd = d; best = p; } }
-        if(best){ Waypoint.x = best.x; Waypoint.z = best.z; Waypoint.on = true; }
+        if(best){
+          this.stepState.px = best.x; this.stepState.pz = best.z;
+          Waypoint.x = best.x; Waypoint.z = best.z; Waypoint.on = true;
+        }
       } else { Waypoint.x = st.x; Waypoint.z = st.z; Waypoint.on = true; }
     }
     if(st.type === 'collect'){
@@ -5519,7 +5530,12 @@ const Campaign = {
         if(Math.hypot(P.x - st.x, P.z - st.z) < (st.r || 10)) this.stepComplete();
         break;
       case 'poi':
-        if(Math.hypot(P.x - Waypoint.x, P.z - Waypoint.z) < (st.r || 10)) this.stepComplete();
+        if(ss.px == null){
+          let best = null, bd = 1e9;
+          for(const p of POIS){ if(p.kind !== st.kind) continue; const d = Math.hypot(P.x - p.x, P.z - p.z); if(d < bd){ bd = d; best = p; } }
+          if(best){ ss.px = best.x; ss.pz = best.z; Waypoint.x = best.x; Waypoint.z = best.z; Waypoint.on = true; }
+        }
+        if(ss.px != null && Math.hypot(P.x - ss.px, P.z - ss.pz) < (st.r || 10)) this.stepComplete();
         break;
       case 'incar':
         if(P.inCar) this.stepComplete();
@@ -5704,7 +5720,7 @@ const Campaign = {
     this.warnT -= dt;
     if(this.warnT <= 0){
       const blocked = this.zoneName();
-      if(blocked){ flashMission('Район закрыт до конца главы. Убежище: ' + blocked); this.warnT = 6; }
+      if(blocked){ flashMission('Мягкая граница главы: вернись к цели миссии (убежище: ' + blocked + ')'); this.warnT = 12; }
       else this.warnT = 1;
     }
     if(this.state === 'active') this.tickStep(dt);
