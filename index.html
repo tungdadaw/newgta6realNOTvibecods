@@ -226,6 +226,7 @@
     <button class="appBtn" id="appBank"></button>
     <button class="appBtn" id="appPartner"></button>
     <button class="appBtn" id="appMap"></button>
+    <button class="appBtn" id="appStory"></button>
   </div>
   <div id="phoneFeed"><div class="phoneEmpty">Лента пуста. Твори хаос 📱</div></div>
 </div>
@@ -290,6 +291,22 @@
     <button data-q="med">Средние</button>
     <button data-q="ultra" class="sel">Ультра</button>
   </div>
+  <div class="quality" id="texBox" style="margin-top:8px; flex-wrap:wrap; align-items:center;">
+    <select id="texSlot" style="background:#183048; color:#fff; border:1px solid #3a5a7a; padding:5px 6px; font:12px Arial; border-radius:4px;">
+      <option value="road">Дороги</option>
+      <option value="sidewalk">Тротуары</option>
+      <option value="building">Здания</option>
+      <option value="sand">Песок</option>
+      <option value="grass">Трава</option>
+      <option value="water">Вода</option>
+      <option value="terrain">Терраин карты</option>
+      <option value="car">Личная машина</option>
+      <option value="playerLucia">Герой: Люсия</option>
+      <option value="playerJason">Герой: Джейсон</option>
+    </select>
+    <label for="texFile" style="background:#ff5fa2; color:#fff; font-weight:bold; padding:6px 12px; cursor:pointer; border-radius:4px; font:12px Arial;">ЗАГРУЗИТЬ СВОЮ ТЕКСТУРУ</label>
+    <input type="file" id="texFile" accept="image/*" style="display:none;">
+  </div>
   <button id="playBtn">ИГРАТЬ</button>
 </div>
 
@@ -307,6 +324,20 @@
 (function(){
 "use strict";
 
+const TEXTURE_PACK = {
+  // Положи свои картинки в папку textures/ с этими именами — игра подхватит их автоматически.
+  // Если файла нет — используется встроенная процедурная PBR-текстура (ничего не ломается).
+  road:        {src:'textures/road.png',         repeat:[1, 16]},
+  sidewalk:    {src:'textures/sidewalk.png',     repeat:[6, 6]},
+  building:    {src:'textures/building.png',     repeat:[2, 4]},
+  sand:        {src:'textures/sand.png',         repeat:[8, 8]},
+  grass:       {src:'textures/grass.png',        repeat:[16, 16]},
+  water:       {src:'textures/water.png',        repeat:[4, 4]},
+  terrain:     {src:'textures/terrain.png',      repeat:[1, 1]},
+  car:         {src:'textures/car.png',          repeat:[1, 1]},
+  playerLucia: {src:'textures/player_lucia.png', repeat:[1, 1]},
+  playerJason: {src:'textures/player_jason.png', repeat:[1, 1]}
+};
 // === [SECTION: РЕНДЕР И СЦЕНА] ===
 // ===== Рендер =====
 const canvas = document.getElementById('game');
@@ -3671,6 +3702,8 @@ const APP_ICONS = {
   bank: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#51ff7a" stroke-width="1.6"><path d="M4 9h16l-8-5-8 5z"/><path d="M6 10v6M10 10v6M14 10v6M18 10v6"/><path d="M4 19h16"/></svg>',
   map: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c85cff" stroke-width="1.6"><path d="M9 4L4 6v14l5-2 6 2 5-2V4l-5 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>',
   partner: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff8fb5" stroke-width="1.6"><circle cx="9" cy="8" r="2.6"/><path d="M4 19c0-2.8 2.2-5 5-5s5 2.2 5 5"/><circle cx="16.5" cy="9" r="2.1"/><path d="M14.5 19c0-2.3 1.8-4.2 4.1-4.2 1 0 1.9.3 2.6.9"/></svg>'
+,
+  story: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2de1ff" stroke-width="1.6"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 8l3-4 4 4"/><path d="M10 8l3-4 4 4"/><path d="M10 12l5 2.5-5 2.5z"/></svg>'
 };
 const PhoneApps = {
   init(){
@@ -3683,6 +3716,7 @@ const PhoneApps = {
     set('appBank', APP_ICONS.bank, 'БАНК');
     set('appPartner', APP_ICONS.partner, 'ПАРТНЁР');
     set('appMap', APP_ICONS.map, 'КАРТА');
+    set('appStory', APP_ICONS.story, 'СЮЖЕТ');
     el('appCar').addEventListener('click', ()=> this.callCar());
     el('appTaxi').addEventListener('click', ()=> this.orderTaxi());
     el('appBank').addEventListener('click', ()=> this.bank());
@@ -4709,6 +4743,511 @@ const DAY_LEN = 240;
 let fpsAcc = 0, fpsN = 0;
 const mctx = document.getElementById('minimap').getContext('2d');
 let mapFrame = 0;
+
+// === [SECTION: ПОЛЬЗОВАТЕЛЬСКИЕ ТЕКСТУРЫ (TEXTURE_PACK)] ===
+// ===== Умный загрузчик: файл из textures/ натягивается на поверхности, при ошибке остаётся процедурная текстура =====
+const CustomTextures = {
+  loader: (typeof THREE.TextureLoader === 'function') ? new THREE.TextureLoader() : null,
+  user: {},
+  heroTex: {lucia: null, jason: null},
+  loadCustomTexture(url, onOk, onFail){
+    if(!this.loader){ if(onFail) onFail(); return; }
+    try{
+      this.loader.load(url, tex => { if(onOk) onOk(tex); }, undefined, () => { if(onFail) onFail(); });
+    }catch(e){ if(onFail) onFail(); }
+  },
+  mkTex(img, rx, ry){
+    const t = new THREE.CanvasTexture(img);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rx, ry);
+    return t;
+  },
+  setShared(tex, img, rep){
+    if(!tex) return;
+    tex.image = img;
+    if(rep) tex.repeat.set(rep[0], rep[1]);
+    tex.needsUpdate = true;
+  },
+  refreshHero(){
+    const img = Heroes.active === 0 ? this.heroTex.lucia : this.heroTex.jason;
+    bodyMat.map = img ? this.mkTex(img, 1, 1) : null;
+    bodyMat.needsUpdate = true;
+  },
+  targets: {
+    road(img){ CustomTextures.setShared(roadTexH, img, TEXTURE_PACK.road.repeat); CustomTextures.setShared(roadTexV, img, TEXTURE_PACK.road.repeat); },
+    sidewalk(img){ CustomTextures.setShared(texWalk, img, TEXTURE_PACK.sidewalk.repeat); },
+    sand(img){ CustomTextures.setShared(texSand, img, TEXTURE_PACK.sand.repeat); },
+    grass(img){ CustomTextures.setShared(texGrass, img, TEXTURE_PACK.grass.repeat); },
+    water(img){ CustomTextures.setShared(texWater, img, TEXTURE_PACK.water.repeat); },
+    terrain(img){ ground.material.map = CustomTextures.mkTex(img, 1, 1); ground.material.needsUpdate = true; },
+    building(img){
+      const t = CustomTextures.mkTex(img, TEXTURE_PACK.building.repeat[0], TEXTURE_PACK.building.repeat[1]);
+      for(const b of buildings){
+        if(b.material && b.material.color){ b.material.map = t; b.material.needsUpdate = true; }
+      }
+    },
+    car(img){
+      const t = CustomTextures.mkTex(img, 1, 1);
+      for(const h of Heroes.list){
+        if(h.personalCar && h.personalCar.bodyMat){ h.personalCar.bodyMat.map = t; h.personalCar.bodyMat.needsUpdate = true; }
+      }
+    },
+    playerLucia(img){ CustomTextures.heroTex.lucia = img; CustomTextures.refreshHero(); },
+    playerJason(img){ CustomTextures.heroTex.jason = img; CustomTextures.refreshHero(); }
+  },
+  applyUserImage(key, img){
+    this.user[key] = img;
+    if(this.targets[key]) this.targets[key](img);
+    flashMission('Текстура применена: ' + key);
+    beep(1000, 0.12, 0.05);
+  },
+  loadAll(){
+    for(const key in TEXTURE_PACK){
+      const cfg = TEXTURE_PACK[key];
+      if(!cfg || !cfg.src) continue;
+      this.loadCustomTexture(cfg.src,
+        tex => {
+          const img = tex.image || tex;
+          if(this.targets[key]) this.targets[key](img);
+        },
+        () => {}
+      );
+    }
+  }
+};
+CustomTextures.loadAll();
+const _origSwitchHeroTex = Heroes.switchHero;
+Heroes.switchHero = function(){
+  _origSwitchHeroTex.apply(this, arguments);
+  CustomTextures.refreshHero();
+};
+{
+  const slotSel = document.getElementById('texSlot');
+  const fileInp = document.getElementById('texFile');
+  if(fileInp){
+    fileInp.addEventListener('change', () => {
+      const f = fileInp.files && fileInp.files[0];
+      if(!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        const im = new Image();
+        im.onload = () => { CustomTextures.applyUserImage(slotSel ? slotSel.value : 'road', im); };
+        im.src = rd.result;
+      };
+      rd.readAsDataURL(f);
+    });
+  }
+}
+
+// === [SECTION: СЮЖЕТ: ПРОЛОГ И ГЛАВА I «КАК В РАЮ»] ===
+// ===== Тюрьма Леониды -> интерактивный флешбэк-налёт -> Глава I на Леонида-Кис, миссия Джейсона =====
+const Story = {
+  scene: 'none', t: 0, built: false, skipNow: false,
+  prison: {x: -40, z: -250},
+  vault: {x: 40, z: -250},
+  prisonGroup: null, vaultGroup: null,
+  cases: [], cargoDone: false, surrounded: false, sirenT: 0, fbT: 0,
+  exitPos: {x: 0, z: 0},
+  flightFrom: {x: 0, y: 0, z: 0},
+  skipT: {prison: 17.6, arrest: 3.3, chapter: 4.6, flight: 6.1},
+  buildUI(){
+    if(this.built) return;
+    this.built = true;
+    const mk = (css) => {
+      const d = document.createElement('div');
+      for(const k in css) d.style[k] = css[k];
+      document.body.appendChild(d);
+      return d;
+    };
+    this.lbTop = mk({position:'fixed', left:'0', top:'0', width:'100%', height:'0', background:'#000', zIndex:'80', transition:'height .8s', pointerEvents:'none'});
+    this.lbBot = mk({position:'fixed', left:'0', bottom:'0', width:'100%', height:'0', background:'#000', zIndex:'80', transition:'height .8s', pointerEvents:'none'});
+    this.sub = mk({position:'fixed', left:'50%', bottom:'13vh', transform:'translateX(-50%)', maxWidth:'82%', color:'#fff',
+      font:'bold 17px Arial', textShadow:'0 2px 6px #000, 0 0 3px #000', zIndex:'81', display:'none', textAlign:'center', pointerEvents:'none'});
+    this.obj = mk({position:'fixed', left:'50%', top:'12px', transform:'translateX(-50%)', color:'#ffe14d',
+      font:'bold 14px Arial', textShadow:'0 2px 4px #000', zIndex:'70', display:'none', pointerEvents:'none',
+      background:'rgba(5,8,20,.55)', padding:'6px 14px', borderRadius:'6px', textAlign:'center'});
+    this.skipEl = mk({position:'fixed', right:'18px', bottom:'14vh', color:'#fff', background:'rgba(5,8,20,.6)',
+      border:'1px solid rgba(255,255,255,.4)', borderRadius:'6px', padding:'7px 12px', font:'bold 12px Arial',
+      zIndex:'82', display:'none', cursor:'pointer'});
+    this.skipEl.textContent = 'ПРОПУСТИТЬ (SPACE)';
+    this.skipEl.addEventListener('click', () => this.doSkip());
+    this.sepia = mk({position:'fixed', inset:'0', zIndex:'60', pointerEvents:'none', opacity:'0', transition:'opacity .7s',
+      background:'radial-gradient(ellipse at center, rgba(255,214,140,0.16) 0%, rgba(122,72,12,0.42) 100%)'});
+    this.fade = mk({position:'fixed', inset:'0', zIndex:'85', pointerEvents:'none', background:'#000', opacity:'0', transition:'opacity 1s'});
+    this.plate = mk({position:'fixed', left:'50%', top:'38%', transform:'translateX(-50%)', zIndex:'83', display:'none',
+      textAlign:'center', pointerEvents:'none', color:'#ff5fa2', font:'bold 34px Arial',
+      textShadow:'0 0 18px #ff2d78, 0 0 40px #c85cff, 0 2px 4px #000'});
+    this.plate.innerHTML = 'ГЛАВА I<br><span style="font-size:22px; color:#2de1ff; text-shadow:0 0 14px #2de1ff">КАК В РАЮ (JUST LIKE PARADISE)</span>';
+  },
+  buildSets(){
+    if(this.prisonGroup) return;
+    const wallMat = new THREE.MeshLambertMaterial({color:0x6e6a62});
+    const pg = new THREE.Group();
+    const pf = new THREE.Mesh(new THREE.BoxGeometry(12, 0.2, 9), new THREE.MeshLambertMaterial({color:0x5a5e66}));
+    pf.position.y = 0.1; pf.receiveShadow = true; pg.add(pf);
+    const pb = new THREE.Mesh(new THREE.BoxGeometry(12, 4, 0.3), wallMat);
+    pb.position.set(0, 2, -4.5); pg.add(pb);
+    const pl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4, 9), wallMat);
+    pl.position.set(-6, 2, 0); pg.add(pl);
+    const pr = pl.clone(); pr.position.x = 6; pg.add(pr);
+    for(let i=0; i<9; i++){
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 4, 6), new THREE.MeshLambertMaterial({color:0x2c2f36}));
+      bar.position.set(-5 + i*1.25, 2, 4.2); pg.add(bar);
+    }
+    const table = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 1), new THREE.MeshLambertMaterial({color:0x7a5c3a}));
+    table.position.set(0, 0.45, 1.5); pg.add(table);
+    const mkFig = (col, px, pz) => {
+      const fig = new THREE.Group();
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.05, 0.42), new THREE.MeshLambertMaterial({color:col}));
+      torso.position.y = 1.2; torso.castShadow = true; fig.add(torso);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), skinMat);
+      head.position.y = 1.95; fig.add(head);
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.7, 0.26), new THREE.MeshLambertMaterial({color:col}));
+      legL.position.set(-0.17, 0.35, 0); fig.add(legL);
+      const legR = legL.clone(); legR.position.x = 0.17; fig.add(legR);
+      fig.position.set(px, 0, pz);
+      return fig;
+    };
+    pg.add(mkFig(0xd97a2a, -0.7, 2.8));
+    pg.add(mkFig(0x2a2a34, 0.7, 0.2));
+    pg.position.set(this.prison.x, 0, this.prison.z);
+    pg.visible = false;
+    scene.add(pg);
+    this.prisonGroup = pg;
+    const vg = new THREE.Group();
+    const vf = new THREE.Mesh(new THREE.BoxGeometry(14, 0.2, 10), new THREE.MeshLambertMaterial({color:0x4a4e56}));
+    vf.position.y = 0.1; vf.receiveShadow = true; vg.add(vf);
+    const vb = new THREE.Mesh(new THREE.BoxGeometry(14, 4, 0.3), wallMat);
+    vb.position.set(0, 2, -5); vg.add(vb);
+    const vl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4, 10), wallMat);
+    vl.position.set(-7, 2, 0); vg.add(vl);
+    const vr = vl.clone(); vr.position.x = 7; vg.add(vr);
+    for(let s2=0; s2<3; s2++){
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(3, 0.15, 1), new THREE.MeshLambertMaterial({color:0x777165}));
+      shelf.position.set(-4.5 + s2*4.5, 1.2, -4.2); vg.add(shelf);
+      const pile = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, 0.7), new THREE.MeshLambertMaterial({color:0xd8c86a, emissive:0x3a3210}));
+      pile.position.set(-4.5 + s2*4.5, 1.5, -4.2); vg.add(pile);
+    }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.09, 8, 24), new THREE.MeshBasicMaterial({color:0x2de1ff}));
+    ring.position.set(0, 1.2, 4.9); vg.add(ring);
+    vg.position.set(this.vault.x, 0, this.vault.z);
+    vg.visible = false;
+    scene.add(vg);
+    this.vaultGroup = vg;
+    this.exitPos = {x: this.vault.x, z: this.vault.z + 6};
+  },
+  say(who, text){
+    this.sub.textContent = who + ': «' + text + '»';
+    this.sub.style.display = 'block';
+  },
+  sayOff(){ this.sub.style.display = 'none'; },
+  objMsg(text){
+    if(!this.obj) return;
+    if(text){ this.obj.textContent = text; this.obj.style.display = 'block'; }
+    else this.obj.style.display = 'none';
+  },
+  cineOn(){
+    this.lbTop.style.height = '11vh';
+    this.lbBot.style.height = '11vh';
+    this.skipEl.style.display = 'block';
+  },
+  cineOff(){
+    this.lbTop.style.height = '0';
+    this.lbBot.style.height = '0';
+    this.skipEl.style.display = 'none';
+  },
+  start(){ this.beginPrison(); },
+  beginPrison(){
+    this.buildUI();
+    this.buildSets();
+    this.scene = 'prison';
+    this.t = 0;
+    this.skipNow = false;
+    this.cineOn();
+    this.prisonGroup.visible = true;
+    player.visible = false;
+    P.x = this.prison.x; P.z = this.prison.z + 8; P.y = 0; P.vy = 0;
+    player.position.set(P.x, 0, P.z);
+    this.objMsg('ПРОЛОГ — ТЮРЬМА ЛЕОНИДЫ');
+    beep(420, 0.3, 0.05);
+  },
+  tickPrison(dt){
+    this.t += dt;
+    const k = Math.min(1, this.t/16);
+    const e = k*k*(3 - 2*k);
+    const ang = -0.4 + e*1.2;
+    camera.position.set(this.prison.x + Math.sin(ang)*7, 2.6 - e*0.6, this.prison.z + Math.cos(ang)*7);
+    camera.lookAt(this.prison.x, 1.5, this.prison.z);
+    P.x = this.prison.x; P.z = this.prison.z + 8; P.y = 0; P.vy = 0;
+    const seq = [
+      {t: 1.0, who: 'КОНСУЛЬТАНТ', text: 'Лусия, ты знаешь, почему ты здесь.'},
+      {t: 5.5, who: 'ЛЮСИЯ', text: 'Я просто пыталась вытащить нас. Теперь хочу начать всё заново.'},
+      {t: 10.5, who: 'КОНСУЛЬТАНТ', text: 'Комиссия решит через неделю. Не разочаруй меня снова.'}
+    ];
+    let cur = null;
+    for(const L of seq){ if(this.t >= L.t && this.t < L.t + 4.2) cur = L; }
+    if(cur) this.say(cur.who, cur.text); else this.sayOff();
+    if(this.t >= 16) this.fade.style.opacity = '1';
+    if(this.t >= 17.6){
+      this.fade.style.opacity = '0';
+      this.beginFlashback();
+    }
+  },
+  beginFlashback(){
+    this.scene = 'flashback';
+    this.t = 0;
+    this.fbT = 0;
+    this.surrounded = false;
+    this.skipNow = false;
+    this.prisonGroup.visible = false;
+    this.vaultGroup.visible = true;
+    this.sepia.style.opacity = '1';
+    this.cineOff();
+    this.skipEl.style.display = 'block';
+    player.visible = true;
+    P.x = this.vault.x; P.z = this.vault.z + 1; P.y = 0; P.vy = 0; P.yaw = Math.PI;
+    wanted = 0;
+    for(const c of this.cases) scene.remove(c);
+    this.cases.length = 0;
+    const spots = [[-4, -2.6], [0, -2.9], [4, -2.4]];
+    for(const s of spots){
+      const cse = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.5),
+        new THREE.MeshLambertMaterial({color:0x3fd06a, emissive:0x0f5a24}));
+      cse.position.set(this.vault.x + s[0], 0.3, this.vault.z + s[1]);
+      scene.add(cse);
+      this.cases.push(cse);
+    }
+    this.objMsg('ФЛЕШБЭК: собери деньги из хранилища (3 кейса)');
+    this.say('ЛЮСИЯ', 'Это была наша последняя большая работа... всё пошло не так.');
+  },
+  tickFlashback(dt){
+    this.t += dt;
+    for(let i=this.cases.length - 1; i>=0; i--){
+      const c = this.cases[i];
+      c.rotation.y += dt*2;
+      if(Math.hypot(P.x - c.position.x, P.z - c.position.z) < 1.8){
+        scene.remove(c);
+        this.cases.splice(i, 1);
+        money += 400;
+        beep(1300, 0.1, 0.05);
+      }
+    }
+    if(!this.cases.length){
+      if(!this.surrounded){
+        this.surrounded = true;
+        wanted = 3;
+        spawnPolice(); spawnPolice(); spawnPolice();
+        this.sirenT = 0;
+        this.objMsg('ФЛЕШБЭК: тебя окружили — прорвись к выходу!');
+        this.say('ДЖЕЙСОН', 'Лусия, за нами уже приехали! Беги к выходу!');
+      }
+      this.sirenT -= dt;
+      if(this.sirenT <= 0){
+        this.sirenT = 0.5;
+        beep(Math.random() < 0.5 ? 880 : 660, 0.3, 0.03);
+      }
+      this.fbT += dt;
+      if(Math.hypot(P.x - this.exitPos.x, P.z - this.exitPos.z) < 3 || this.fbT > 30) this.beginArrest();
+    }
+  },
+  beginArrest(){
+    this.scene = 'arrest';
+    this.t = 0;
+    this.skipNow = false;
+    this.fade.style.opacity = '1';
+    this.cineOn();
+    wanted = 0;
+    this.sayOff();
+    this.objMsg('ЗАДЕРЖАНИЕ');
+    beep(300, 0.5, 0.06);
+  },
+  tickArrest(dt){
+    this.t += dt;
+    if(this.t >= 3.3){
+      this.fade.style.opacity = '0';
+      this.vaultGroup.visible = false;
+      this.sepia.style.opacity = '0';
+      this.beginChapter();
+    }
+  },
+  beginChapter(){
+    this.scene = 'chapter';
+    this.t = 0;
+    this.skipNow = false;
+    this.cineOn();
+    this.plate.style.display = 'block';
+    player.visible = false;
+    beep(760, 0.4, 0.05);
+  },
+  tickChapter(dt){
+    this.t += dt;
+    if(this.t >= 4.6){
+      this.plate.style.display = 'none';
+      this.beginFlight();
+    }
+  },
+  beginFlight(){
+    this.scene = 'flight';
+    this.t = 0;
+    this.skipNow = false;
+    this.flightFrom = {x: camera.position.x, y: camera.position.y, z: camera.position.z};
+  },
+  tickFlight(dt){
+    this.t += dt;
+    const k = Math.min(1, this.t/6);
+    const e = k*k*(3 - 2*k);
+    const fx = this.flightFrom.x + (-166 - this.flightFrom.x)*e;
+    const fy = this.flightFrom.y + (22 - this.flightFrom.y)*e;
+    const fz = this.flightFrom.z + (588 - this.flightFrom.z)*e;
+    camera.position.set(fx, fy, fz);
+    camera.lookAt(-180 + (1 - e)*60, 2, 630);
+    if(k >= 1) this.beginPlay();
+  },
+  beginPlay(){
+    this.scene = 'play';
+    this.cineOff();
+    this.objMsg('');
+    const luc = Heroes.list[0];
+    luc.x = this.prison.x; luc.z = this.prison.z + 8; luc.yaw = Math.PI;
+    Heroes.active = 1;
+    const j = Heroes.list[1];
+    money = j.money; wanted = j.wanted; health = j.health;
+    bodyMat.color.setHex(j.color);
+    CustomTextures.refreshHero();
+    P.x = j.x; P.z = j.z; P.y = 0; P.vy = 0; P.yaw = j.yaw;
+    Weapons.apply(j.weapon);
+    Heroes.syncGhost();
+    player.visible = true;
+    player.position.set(P.x, 0, P.z);
+    Mission2.begin();
+    this.say('БРАЙАН', 'Плыви за грузом на соседний остров. Люсия выходит на днях — встреть её как надо.');
+    setTimeout(() => { if(Story.scene === 'play') Story.sayOff(); }, 7000);
+  },
+  doSkip(){
+    if(this.scene === 'flashback'){
+      for(const c of this.cases) scene.remove(c);
+      this.cases.length = 0;
+      P.x = this.exitPos.x; P.z = this.exitPos.z;
+      this.beginArrest();
+      return;
+    }
+    this.skipNow = true;
+  },
+  restart(){
+    if(!gameStarted) return;
+    if(P.inCar) tryEnterExit();
+    this.scene = 'none';
+    this.cineOff();
+    this.sayOff();
+    this.plate.style.display = 'none';
+    this.sepia.style.opacity = '0';
+    this.fade.style.opacity = '0';
+    if(this.prisonGroup) this.prisonGroup.visible = false;
+    if(this.vaultGroup) this.vaultGroup.visible = false;
+    for(const c of this.cases) scene.remove(c);
+    this.cases.length = 0;
+    if(Mission2.cargo){ scene.remove(Mission2.cargo); Mission2.cargo = null; }
+    Mission2.stage = 0;
+    Waypoint.on = false;
+    wanted = 0;
+    Heroes.active = 0;
+    const luc = Heroes.list[0];
+    money = luc.money; health = luc.health;
+    bodyMat.color.setHex(luc.color);
+    CustomTextures.refreshHero();
+    P.x = luc.x; P.z = luc.z; P.y = 0; P.vy = 0; P.yaw = luc.yaw;
+    Weapons.apply(luc.weapon);
+    Heroes.syncGhost();
+    player.visible = true;
+    this.beginPrison();
+    flashMission('Сюжет перезапущен с начала');
+  },
+  tick(dt){
+    if(this.skipNow && this.skipT[this.scene]) this.t = Math.max(this.t, this.skipT[this.scene]);
+    if(this.scene === 'prison') this.tickPrison(dt);
+    else if(this.scene === 'flashback') this.tickFlashback(dt);
+    else if(this.scene === 'arrest') this.tickArrest(dt);
+    else if(this.scene === 'chapter') this.tickChapter(dt);
+    else if(this.scene === 'flight') this.tickFlight(dt);
+  }
+};
+window.addEventListener('keydown', e => {
+  if(e.code === 'Space' && gameStarted && ['prison','arrest','chapter','flight'].indexOf(Story.scene) >= 0) Story.doSkip();
+});
+// ===== База Джейсона на Леонида-Кис: пляжный домик, пирс, лодка и пикап =====
+{
+  const house = new THREE.Mesh(new THREE.BoxGeometry(6, 3.5, 5), new THREE.MeshLambertMaterial({color:0xe8dcc0}));
+  house.position.set(-174, 1.75, 642); house.castShadow = house.receiveShadow = true;
+  scene.add(house); buildings.push(house);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 1.8, 4), new THREE.MeshLambertMaterial({color:0xb45a3a}));
+  roof.position.set(-174, 4.4, 642); roof.rotation.y = Math.PI/4; roof.castShadow = true;
+  scene.add(roof);
+  for(let i=0; i<5; i++){
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 1.4), new THREE.MeshLambertMaterial({color:0x8a7358}));
+    plank.position.set(-179, 0.35, 594 - i*2.2);
+    scene.add(plank);
+  }
+  makeBoat(-180, 584);
+  const jeep = makeCar(-168, 626);
+  applyClass(jeep, 'jeep');
+}
+const Mission2 = {
+  stage: 0, cargo: null,
+  begin(){
+    this.stage = 1;
+    Waypoint.x = -179; Waypoint.z = 592; Waypoint.on = true;
+    Story.objMsg('ГЛАВА I — «КРУПНЫЙ УЛОВ»: возьми лодку у пирса или пикап');
+    flashMission('Брайан: транспорт на базе. Груз ждёт на соседнем острове');
+  },
+  tick(){
+    if(this.stage === 1 && P.inCar && P.car){
+      this.stage = 2;
+      Waypoint.x = 35; Waypoint.z = 762; Waypoint.on = true;
+      Story.objMsg('Доплыви/доедь до соседнего острова архипелага');
+    } else if(this.stage === 2 && Math.hypot(P.x - 35, P.z - 762) < 14){
+      this.stage = 3;
+      const cargo = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.0, 1.2),
+        new THREE.MeshLambertMaterial({color:0xd8b23a, emissive:0x5a4210}));
+      cargo.position.set(35, 0.6, 762);
+      scene.add(cargo);
+      this.cargo = cargo;
+      Story.objMsg('Забери груз');
+    } else if(this.stage === 3 && this.cargo && Math.hypot(P.x - this.cargo.position.x, P.z - this.cargo.position.z) < 3){
+      scene.remove(this.cargo);
+      this.cargo = null;
+      wanted = Math.max(wanted, 2);
+      spawnPolice();
+      this.stage = 4;
+      Waypoint.x = -174; Waypoint.z = 636; Waypoint.on = true;
+      Story.objMsg('Уходи от патруля и вернись на базу');
+      flashMission('Груз у тебя! Патруль поднят — возвращайся на базу');
+      beep(1400, 0.15, 0.06);
+    } else if(this.stage === 4 && !P.inCar && Math.hypot(P.x + 174, P.z - 636) < 10){
+      this.stage = 5;
+      money += 800;
+      Waypoint.on = false;
+      Story.objMsg('');
+      flashMission('ГЛАВА I ЗАВЕРШЕНА: +800$. Люсия выходит через неделю...');
+      beep(900, 0.35, 0.06);
+      SaveSystem.save();
+    }
+  }
+};
+const _origGameTickStory = GameTick;
+GameTick = function(dt){
+  _origGameTickStory(dt);
+  Story.tick(dt);
+  Mission2.tick();
+};
+{
+  const pb = document.getElementById('playBtn');
+  const origPlay = pb.onclick;
+  pb.onclick = () => {
+    origPlay();
+    Story.start();
+  };
+}
+el('appStory').addEventListener('click', () => Story.restart());
 
 // === [SECTION: ИГРОВОЙ ЦИКЛ] ===
 function update(dt){
