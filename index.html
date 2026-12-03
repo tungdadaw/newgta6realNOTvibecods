@@ -227,6 +227,7 @@
     <button class="appBtn" id="appPartner"></button>
     <button class="appBtn" id="appMap"></button>
     <button class="appBtn" id="appStory"></button>
+    <button class="appBtn" id="appJournal"></button>
   </div>
   <div id="phoneFeed"><div class="phoneEmpty">Лента пуста. Твори хаос 📱</div></div>
 </div>
@@ -271,6 +272,7 @@
     <button class="gpbtn" id="gpHero"></button>
     <button class="gpbtn" id="gpTrunk"></button>
     <button class="gpbtn" id="gpMap"></button>
+    <button class="gpbtn" id="gpFocus"></button>
   </div>
 </div>
 
@@ -5248,6 +5250,518 @@ GameTick = function(dt){
   };
 }
 el('appStory').addEventListener('click', () => Story.restart());
+
+// === [SECTION: СЮЖЕТНАЯ КАМПАНИЯ (CAMPAIGN_ENGINE)] ===
+// ===== Единый движок сюжетных миссий: главы, шаги-цели, трекер HUD, журнал,
+// ===== навык «Концентрация» (V), отмычка Slim Jim, моральные развилки, убежища.
+const CAMPAIGN_DATA = [
+  { id:'ch1', num:'I', title:'КАК В РАЮ', titleEn:'JUST LIKE PARADISE',
+    safehouse:{x:-174, z:642, name:'Бунгало, Ки-Ленто'},
+    zones:[{x:-40,z:600,r:300,name:'Леонида-Кис'},{x:-120,z:350,r:180,name:'Грассриверс'},
+           {x:-40,z:-250,r:130,name:'Тюрьма Хэмлет'},{x:-100,z:-100,r:340,name:'Вайс-Сити'},
+           {x:-150,z:-462,r:120,name:'Горы PEAK'}],
+    missions:[
+      { t:'Пролог: Свидание', story:true, steps:[ {type:'auto', txt:'Досмотри сцену в тюрьме Хэмлет (или «ПРОПУСТИТЬ»)',
+        done:()=> Story.scene === 'play' || Mission2.stage > 0} ]},
+      { t:'Флешбэк: Ограбление Cash Now', story:true, steps:[ {type:'auto', txt:'Вспомни налёт: собери деньги и уйди от оцепления',
+        done:()=> Story.scene === 'play' || Mission2.stage > 0} ]},
+      { t:'Крупный улов', reward:800, steps:[ {type:'story2', txt:'Возьми лодку/пикап, забери груз на соседнем острове и вернись на базу'} ]},
+      { t:'Снаряжение', reward:100, steps:[ {type:'incar', txt:'Сядь в любую машину'},
+        {type:'poi', kind:'spray', r:12, txt:'Заедь в Pay\'n\'Spray и приведи тачку в порядок'} ]},
+      { t:'Всего царапина', reward:150, steps:[ {type:'focus', sec:3, txt:'Брайан учит «Концентрации»: удерживай V / кнопку-глаз'} ]},
+      { t:'Плата за лабораторию', reward:250, steps:[ {type:'poi', kind:'store', r:10, txt:'Забери выручку у 24/7'},
+        {type:'collect', x:-40, z:-140, n:3, spread:8, txt:'Отнеси деньги к лаборатории «Зимородков»'} ]},
+      { t:'Ненужное внимание', steps:[ {type:'evade', stars:2, txt:'Кто-то вызвал копов — скройся от полиции'} ]},
+      { t:'Прочистка труб', reward:300, steps:[ {type:'goto', x:-10, z:-160, r:10, txt:'Вскрой лабораторию (код 0420)'},
+        {type:'evade', stars:2, txt:'Банда подняла шум — уйди от копов'} ]},
+      { t:'Эй, Арнольд!', steps:[ {type:'goto', x:-234, z:30, r:12, txt:'Найди Арнольда у озера'},
+        {type:'dialog', who:'АРНОЛЬД', text:'Аренда? Скажи Брайану: у меня кризис, я всё верну...', sec:5, txt:'Выслушай Арнольда'} ]},
+      { t:'Островные мечты', reward:400, steps:[ {type:'collect', x:-234, z:10, n:3, spread:10, txt:'Собери арендную плату (3 конверта)'},
+        {type:'choice', who:'АРНОЛЬД', text:'У меня же дети... Что мне делать, а?', opts:[
+          {label:'Пощадить и дать отсрочку', relL:10, status:'Профессиональный'},
+          {label:'Устранить и забрать всё', relL:-10, relJ:10, status:'Жестокий', wanted:1, money:250}],
+          txt:'Моральная развилка: реши судьбу Арнольда'} ]},
+      { t:'Фэн-шуй', steps:[ {type:'goto', x:-174, z:642, r:8, txt:'Обустрой бунгало в Ки-Ленто'},
+        {type:'dialog', who:'ДЖЕЙСОН', text:'Ну вот. Теперь это почти дом.', sec:4, txt:'Осмотрись в бунгало'} ]},
+      { t:'Пора домой', steps:[ {type:'goto', x:-179, z:592, r:10, txt:'Проверь пирс и лодку'} ]},
+      { t:'Сервис БакМи', reward:200, steps:[ {type:'goto', x:-100, z:-60, r:12, txt:'Открой счёт в банке BuckMe в Вайс-Сити'} ]},
+      { t:'Уборка за Донни', reward:350, steps:[ {type:'collect', x:-120, z:350, n:4, spread:14, txt:'Собери разбухший груз Донни в болотах'} ]},
+      { t:'С небес на землю', steps:[ {type:'goto', x:-150, z:-462, r:14, txt:'Поднимись к смотровой площадке PEAK'} ]},
+      { t:'Чистое небо', steps:[ {type:'dialog', who:'БРАЙАН', text:'Гидросамолёт сбросит товар у гор. Точка невозврата — после неё пути назад не будет.', sec:5, txt:'Выслушай Брайана'},
+        {type:'evade', stars:2, txt:'Контрабанда попалась копам — отвяжись от полиции'} ]},
+      { t:'Увольнительная', steps:[ {type:'goto', x:-40, z:-238, r:10, txt:'Навести Лусию в тюрьму Хэмлет'},
+        {type:'dialog', who:'ЛУСИЯ', text:'Выйду скоро, клянусь. Береги себя там, Джейсон.', sec:5, txt:'Свидание с Лусией'} ]},
+      { t:'По уши в болоте', steps:[ {type:'boat', txt:'Возьми лодку у пирса'},
+        {type:'goto', x:-120, z:380, r:16, txt:'Доплыть до груза в Грассриверс (аллигаторы!)'} ]},
+      { t:'Донни пропал', reward:400, steps:[ {type:'collect', x:-140, z:390, n:3, spread:12, txt:'Найди следы Донни (3 тайника)'},
+        {type:'evade', stars:1, txt:'Копы как из ниоткуда — уйди'} ]},
+      { t:'Перекалибровка', side:['Ром для Ширли', 'Позвони в колокол!', 'Найти потерянный товар'],
+        steps:[ {type:'goto', x:-179, z:592, r:10, txt:'Вернись на пирс и осмотрись (побочки — в Журнале)'} ]},
+      { t:'Экстремальный туризм', reward:500, steps:[ {type:'evade', stars:3, txt:'Перестрелка на пирсе! Отвяжись от копов'} ]},
+      { t:'Дом, милый дом', steps:[ {type:'goto', x:-174, z:642, r:8, txt:'Вернись в бунгало'} ]},
+      { t:'Пора выписываться', steps:[ {type:'dialog', who:'ЛУСИЯ', text:'Я свободна! Вайс-Сити, вечеринка у Маттиа и Кэт!', sec:5, txt:'Встреть Лусию'},
+        {type:'goto', x:150, z:-60, r:20, txt:'Доберись до Вайс-Сити (Оушен-Драйв)'},
+        {type:'evade', stars:3, txt:'Это засада! Уводи Лусию от копов'} ]}
+    ]},
+  { id:'ch2', num:'II', title:'ПОТЕРЯННЫЙ РАЙ', titleEn:'PARADISE LOST',
+    safehouse:{x:335, z:80, name:'Мотель Starlet, Порт-Геллхорн'},
+    zones:[{x:335,z:80,r:230,name:'Порт-Геллхорн'},{x:-120,z:350,r:180,name:'Грассриверс'},
+           {x:-100,z:-100,r:340,name:'Вайс-Сити'},{x:-40,z:600,r:220,name:'Леонида-Кис (перекрыт полицией)'}],
+    missions:[
+      { t:'Что в сумке?', steps:[ {type:'goto', x:335, z:80, r:10, txt:'Приедь в мотель Starlet'},
+        {type:'dialog', who:'ЛУСИЯ', text:'В сумке — раненый Джейсон и куча долгов. Нужны медикаменты. Быстро.', sec:5, txt:'Выслушай Лусию'} ]},
+      { t:'Охотник за скорыми', reward:300, steps:[ {type:'collect', x:335, z:130, n:3, spread:12, txt:'Найди медикаменты (3 ящика)'} ]},
+      { t:'Только заехали', steps:[ {type:'goto', x:335, z:80, r:8, txt:'Занеси медикаменты в номер мотеля'} ]},
+      { t:'Девичник', steps:[ {type:'poi', kind:'club', r:10, txt:'Загляни с Вики в ночной клуб'},
+        {type:'dialog', who:'ВИКИ', text:'Забудь про драму на вечер. Танцуй!', sec:4, txt:'Вечер с Вики'} ]},
+      { t:'Моисей', steps:[ {type:'goto', x:350, z:110, r:10, txt:'Найди механика Мозеса в порту'},
+        {type:'dialog', who:'МОЗЕС', text:'Держи Slim Jim. Им вскрывают тачки так тихо, что сигнализация даже чихнуть не успеет.', sec:5, txt:'Познакомься с Мозесом'} ],
+        onDone(){ Campaign.slimJim = true; flashMission('Получена отмычка SLIM JIM: тихий угон без звёзд'); } },
+      { t:'На каждый день', reward:2000, steps:[ {type:'jimmy', n:2, txt:'Сгони 2 машины для Мозеса (Slim Jim — без розыска)'} ]},
+      { t:'Слэм-данк', steps:[ {type:'goto', x:300, z:40, r:12, txt:'Встреть Данка у склада'} ]},
+      { t:'Утренний забег', steps:[ {type:'evade', stars:2, txt:'Налёт на склад пошёл не так — уйди от копов'} ]},
+      { t:'Перерыв на кофе', steps:[ {type:'goto', x:335, z:80, r:8, txt:'Джейсон на ногах: вернись в мотель'},
+        {type:'dialog', who:'ДЖЕЙСОН', text:'Я в порядке. Переключайся на меня через C, а в бою вызывай по телефону — прикрою из окна.', sec:5, txt:'Разговор с Джейсоном'} ]},
+      { t:'Дневное наслаждение', steps:[ {type:'poi', kind:'club', r:10, txt:'Загляните в клуб перед делом'} ]},
+      { t:'Экстремалы', reward:600, steps:[ {type:'evade', stars:3, txt:'Налёт на клуб «Делайтс» — уходи от копов'} ]},
+      { t:'Поворот, удар, захват', steps:[ {type:'collect', x:120, z:-80, n:3, spread:10, txt:'Вскрой витрины ювелирного (3 лотка)'} ]},
+      { t:'Выселение', steps:[ {type:'pay', amount:15000, txt:'Сдай $15 000 Данку (нужен весь капитал)'} ] }
+    ]},
+  { id:'ch3', num:'III', title:'ДЕНЬГИ, ТАЧКИ И ДУРМАН', titleEn:'MONEY, CARS & SNOW', skeleton:true,
+    safehouse:{x:-60, z:-180, name:'Квартира, Бэйсайд'},
+    heroes:'Дре\'Куан Прист · Буби Айк · Рауль Баутиста',
+    zones:[{x:-100,z:-100,r:360,name:'Вайс-Сити'},{x:-234,z:-10,r:120,name:'Озеро'},
+           {x:-120,z:350,r:180,name:'Грассриверс'},{x:335,z:80,r:220,name:'Порт-Геллхорн'}],
+    missions:[
+      { t:'Новые лица', steps:[ {type:'goto', x:-60, z:-180, r:12, txt:'Освой убежище в Бэйсайде'},
+        {type:'dialog', who:'ДРЕ\'КУАН', text:'Банк Синфронтера и картель — вот наши спонсоры на этот сезон.', sec:5, txt:'Знакомство с бандой'} ], skeleton:true},
+      { t:'Ограбление банка Синфронтера', reward:5000, steps:[ {type:'evade', stars:3, txt:'Возьми банк Синфронтера и уйди от копов'} ], skeleton:true},
+      { t:'Ограбление картеля', steps:[ {type:'collect', x:-100, z:-60, n:5, spread:12, txt:'Забери товар картеля (5 ящиков)'} ], skeleton:true}
+    ]},
+  { id:'ch4', num:'IV', title:'ЭТО ВАЙС-СИТИ, ДЕТКА!', titleEn:'THIS IS VICE CITY, BABY!', skeleton:true,
+    safehouse:{x:170, z:-120, name:'Отель Y Hotel, Вайс-Бич'},
+    heroes:'Эйб Гонсалес (адвокат) · Андрес де Леон (телезвезда)',
+    zones:[{x:100,z:-120,r:300,name:'Вайс-Бич'},{x:-100,z:-100,r:360,name:'Вайс-Сити'},{x:335,z:80,r:220,name:'Порты'}],
+    missions:[
+      { t:'Адвокат Эйб Гонсалес', steps:[ {type:'goto', x:170, z:-120, r:12, txt:'Приедь в отель Y Hotel на Вайс-Бич'} ], skeleton:true},
+      { t:'Полёт нормальный', steps:[ {type:'jimmy', n:1, txt:'Угони фургон кейтеринга'},
+        {type:'goto', x:335, z:80, r:14, txt:'Отгони фургон в доки'} ], skeleton:true},
+      { t:'Телезвезда Андрес де Леон', steps:[ {type:'goto', x:150, z:-40, r:14, txt:'Найди Андреса на набережной'} ], skeleton:true}
+    ]}
+];
+
+const Campaign = {
+  ch: 0, mi: 2, stepIdx: 0, state: 'idle', started: false,
+  relL: 50, relJ: 50, character: 'Профессиональный', slimJim: false,
+  quietT: 0, warnT: 0, built: false,
+  focus: { on:false, energy:100 },
+  stepState: null, helpers: [], goldTargets: [],
+  key: 'vice_campaign_v1',
+  buildUI(){
+    if(this.built) return;
+    this.built = true;
+    const mk = (css) => { const d = document.createElement('div'); for(const k in css) d.style[k] = css[k]; document.body.appendChild(d); return d; };
+    this.track = mk({position:'fixed', left:'12px', top:'118px', zIndex:'65', pointerEvents:'auto', cursor:'pointer',
+      color:'#eaf6ff', font:'bold 11px Arial', textShadow:'0 1px 3px #000', display:'none',
+      background:'rgba(5,10,22,.55)', border:'1px solid rgba(45,225,255,.35)', borderRadius:'6px', padding:'7px 10px', maxWidth:'250px', lineHeight:'1.45'});
+    this.track.addEventListener('click', () => this.journal());
+    this.gold = mk({position:'fixed', inset:'0', zIndex:'58', pointerEvents:'none', opacity:'0', transition:'opacity .3s',
+      background:'radial-gradient(ellipse at center, rgba(255,210,77,0.02) 0%, rgba(255,180,40,0.12) 100%)'});
+    this.choiceBox = mk({position:'fixed', left:'50%', bottom:'22vh', transform:'translateX(-50%)', zIndex:'90', display:'none',
+      background:'rgba(6,10,24,.92)', border:'1px solid rgba(255,95,162,.5)', borderRadius:'8px', padding:'14px 18px',
+      color:'#fff', font:'bold 14px Arial', textAlign:'center', maxWidth:'70%', pointerEvents:'auto'});
+    this.jr = mk({position:'fixed', left:'50%', top:'50%', transform:'translate(-50%,-50%)', zIndex:'95', display:'none',
+      background:'rgba(6,10,24,.95)', border:'1px solid rgba(45,225,255,.45)', borderRadius:'10px', padding:'16px 20px',
+      color:'#fff', font:'12px Arial', width:'min(560px, 92vw)', maxHeight:'80vh', overflowY:'auto', pointerEvents:'auto'});
+    this.beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 26, 14, 1, true),
+      new THREE.MeshBasicMaterial({color:0x51ff7a, transparent:true, opacity:0.28, side:THREE.DoubleSide}));
+    this.beacon.position.y = 13;
+    scene.add(this.beacon);
+  },
+  curCh(){ return CAMPAIGN_DATA[this.ch]; },
+  curMission(){ return this.curCh().missions[this.mi]; },
+  save(){
+    try{
+      localStorage.setItem(this.key, JSON.stringify({ ch:this.ch, mi:this.mi, step:this.stepIdx,
+        relL:this.relL, relJ:this.relJ, character:this.character, slimJim:this.slimJim, energy:this.focus.energy }));
+    }catch(e){}
+  },
+  load(){
+    try{
+      const s = JSON.parse(localStorage.getItem(this.key) || 'null');
+      if(!s) return false;
+      this.ch = s.ch || 0; this.mi = s.mi || 0; this.stepIdx = s.step || 0;
+      this.relL = s.relL || 50; this.relJ = s.relJ || 50;
+      this.character = s.character || 'Профессиональный';
+      this.slimJim = !!s.slimJim; this.focus.energy = (typeof s.energy === 'number') ? s.energy : 100;
+      return true;
+    }catch(e){ return false; }
+  },
+  begin(){
+    if(this.started) return;
+    this.started = true;
+    this.buildUI();
+    const had = this.load();
+    if(!had){ this.ch = 0; this.mi = 2; this.stepIdx = 0; }
+    this.track.style.display = 'block';
+    this.enterChapter(this.ch, {tp:false, silent:had});
+    if(!had) this.startStep();
+  },
+  enterChapter(idx, opts){
+    opts = opts || {};
+    const ch = CAMPAIGN_DATA[idx];
+    this.ch = idx;
+    this.mi = 0; this.stepIdx = 0; this.stepState = null;
+    this.beacon.position.set(ch.safehouse.x, 13, ch.safehouse.z);
+    if(opts.tp){
+      if(P.inCar) tryEnterExit();
+      const h = Heroes.list[Heroes.active];
+      P.x = ch.safehouse.x + 3; P.z = ch.safehouse.z + 3; P.y = 0; P.vy = 0;
+      h.x = P.x; h.z = P.z;
+      health = Math.max(health, 80);
+      Heroes.syncGhost();
+    }
+    if(!opts.silent){
+      flashMission('ГЛАВА ' + ch.num + ' — «' + ch.title + '». Убежище: ' + ch.safehouse.name);
+      beep(880, 0.3, 0.06);
+      this.save();
+    }
+    if(this.state !== 'idle') this.startStep();
+  },
+  missionDone(){
+    const m = this.curMission(), ch = this.curCh();
+    if(m.reward){ money += m.reward; HUD.setMoney(money); }
+    if(m.onDone) m.onDone();
+    Waypoint.on = false;
+    Story.objMsg('');
+    beep(1200, 0.25, 0.06);
+    if(this.mi < ch.missions.length - 1){
+      this.mi++; this.stepIdx = 0; this.stepState = null;
+      flashMission('МИССИЯ ЗАВЕРШЕНА: «' + m.t + '»' + (m.reward ? ' (+' + m.reward + '$)' : '') + ' — «' + this.curMission().t + '»');
+      this.startStep();
+    } else {
+      flashMission('ГЛАВА ' + ch.num + ' ЗАВЕРШЕНА!');
+      if(this.ch < CAMPAIGN_DATA.length - 1){
+        setTimeout(() => { this.enterChapter(this.ch + 1, {tp:true}); }, 2500);
+      } else {
+        flashMission('КАМПАНИЯ ЗАВЕРШЕНА. Вайс-Сити твоя!');
+        this.state = 'done';
+      }
+    }
+    this.save();
+  },
+  failStep(msg){
+    const st = this.stepState;
+    if(st && st.cases){ for(const c of st.cases) scene.remove(c); }
+    this.stepState = null;
+    this.startStep();
+    if(msg) flashMission(msg);
+  },
+  startStep(){
+    const m = this.curMission();
+    if(!m || this.stepIdx >= m.steps.length){ this.state = 'active'; return; }
+    const st = m.steps[this.stepIdx];
+    this.state = 'active';
+    this.stepState = {type:st.type, t:0, got:0, prevInCar:P.inCar, focusT:0, cases:null, choiceDone:false};
+    if(st.type === 'goto' || st.type === 'boat' || (st.type === 'poi')){
+      if(st.type === 'poi'){
+        let best = null, bd = 1e9;
+        for(const p of POIS){ if(p.kind !== st.kind) continue; const d = Math.hypot(p.x - P.x, p.z - P.z); if(d < bd){ bd = d; best = p; } }
+        if(best){ Waypoint.x = best.x; Waypoint.z = best.z; Waypoint.on = true; }
+      } else { Waypoint.x = st.x; Waypoint.z = st.z; Waypoint.on = true; }
+    }
+    if(st.type === 'collect'){
+      const cases = [];
+      for(let i = 0; i < st.n; i++){
+        const c = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.9, 1.0),
+          new THREE.MeshLambertMaterial({color:0xffd24d, emissive:0x7a5a10}));
+        const a = Math.random() * Math.PI * 2, r = Math.random() * (st.spread || 8);
+        c.position.set(st.x + Math.cos(a) * r, 0.6, st.z + Math.sin(a) * r);
+        c.userData.campCase = true;
+        scene.add(c); cases.push(c);
+      }
+      this.stepState.cases = cases;
+    }
+    if(st.type === 'evade'){
+      wanted = Math.max(wanted, st.stars);
+      spawnPolice(); if(st.stars >= 2) spawnPolice();
+    }
+    if(st.type === 'dialog') Story.say(st.who, st.text);
+    this.updateTracker();
+  },
+  stepComplete(){
+    const m = this.curMission(), st = m.steps[this.stepIdx];
+    if(!st) return;
+    const ss = this.stepState;
+    if(ss && ss.cases){ for(const c of ss.cases) scene.remove(c); }
+    this.stepState = null;
+    if(st.type === 'dialog') Story.sayOff();
+    Waypoint.on = false;
+    this.stepIdx++;
+    if(this.stepIdx >= m.steps.length) this.missionDone();
+    else this.startStep();
+  },
+  tickStep(dt){
+    const m = this.curMission();
+    if(!m) return;
+    const st = m.steps[this.stepIdx];
+    if(!st){ return; }
+    const ss = this.stepState;
+    ss.t += dt;
+    switch(st.type){
+      case 'auto':
+        if(st.done && st.done()) this.stepComplete();
+        break;
+      case 'story2':
+        if(Mission2.stage >= 5) this.stepComplete();
+        break;
+      case 'goto':
+        if(Math.hypot(P.x - st.x, P.z - st.z) < (st.r || 10)) this.stepComplete();
+        break;
+      case 'poi':
+        if(Math.hypot(P.x - Waypoint.x, P.z - Waypoint.z) < (st.r || 10)) this.stepComplete();
+        break;
+      case 'incar':
+        if(P.inCar) this.stepComplete();
+        break;
+      case 'boat':
+        if(P.inCar && P.car && P.car.boat) this.stepComplete();
+        break;
+      case 'collect':
+        for(let i = ss.cases.length - 1; i >= 0; i--){
+          const c = ss.cases[i];
+          if(Math.hypot(P.x - c.position.x, P.z - c.position.z) < 2.4){
+            scene.remove(c); ss.cases.splice(i, 1); ss.got++;
+            beep(1400, 0.08, 0.05);
+          }
+        }
+        if(ss.got >= st.n) this.stepComplete();
+        break;
+      case 'evade':
+        if(wanted === 0) this.stepComplete();
+        break;
+      case 'focus':
+        if(this.focus.on){ ss.focusT += dt; if(ss.focusT >= st.sec) this.stepComplete(); }
+        break;
+      case 'jimmy':
+        if(!ss.prevInCar && P.inCar){ ss.got++; beep(900, 0.1, 0.05); }
+        ss.prevInCar = P.inCar;
+        if(ss.got >= st.n) this.stepComplete();
+        break;
+      case 'dialog':
+        if(ss.t >= st.sec) this.stepComplete();
+        break;
+      case 'choice':
+        if(!ss.choiceDone) this.showChoice(st);
+        break;
+      case 'pay':
+        if(money >= st.amount){
+          money -= st.amount; HUD.setMoney(money);
+          this.stepComplete();
+        }
+        break;
+    }
+  },
+  showChoice(st){
+    const ss = this.stepState;
+    if(ss.choiceShown) return;
+    ss.choiceShown = true;
+    this.choiceBox.innerHTML = '<div style="margin-bottom:10px; color:#ff8fb5">' + st.who + ': «' + st.text + '»</div>';
+    for(const opt of st.opts){
+      const b = document.createElement('button');
+      b.textContent = opt.label;
+      b.style.cssText = 'display:block; width:100%; margin:6px 0; padding:9px 12px; cursor:pointer;' +
+        'background:rgba(45,225,255,.12); color:#fff; border:1px solid rgba(45,225,255,.5); border-radius:6px; font:bold 13px Arial;';
+      b.addEventListener('click', () => {
+        ss.choiceDone = true;
+        if(opt.relL) this.relL = Math.max(0, Math.min(100, this.relL + opt.relL));
+        if(opt.relJ) this.relJ = Math.max(0, Math.min(100, this.relJ + opt.relJ));
+        if(opt.status) this.character = opt.status;
+        if(opt.wanted){ wanted = Math.max(wanted, opt.wanted); spawnPolice(); }
+        if(opt.money){ money += opt.money; HUD.setMoney(money); }
+        this.choiceBox.style.display = 'none';
+        flashMission(opt.status ? 'Джейсон: ' + opt.status + ' · Лусия ' + this.relL + '% · Джейсон ' + this.relJ + '%' : 'Решение принято');
+        this.stepComplete();
+      });
+      this.choiceBox.appendChild(b);
+    }
+    this.choiceBox.style.display = 'block';
+  },
+  goldMeshes(){
+    const out = [];
+    for(const c of Story.cases) out.push(c);
+    if(Mission2.cargo) out.push(Mission2.cargo);
+    for(const c of cashList) out.push(c);
+    if(this.stepState && this.stepState.cases) for(const c of this.stepState.cases) out.push(c);
+    return out;
+  },
+  setFocus(on){
+    if(!gameStarted) return;
+    if(on && this.focus.energy < 8){ flashMission('Концентрация на нуле — отдыхай'); return; }
+    this.focus.on = on;
+    this.gold.style.opacity = on ? '1' : '0';
+    for(const h of this.helpers){ scene.remove(h); }
+    this.helpers.length = 0;
+    if(on){
+      this.goldTargets = this.goldMeshes();
+      for(const m of this.goldTargets){
+        try{
+          const h = new THREE.BoxHelper(m, 0xffd24d);
+          scene.add(h); this.helpers.push(h);
+        }catch(e){}
+      }
+      beep(1600, 0.12, 0.04);
+    }
+    this.updateTracker();
+  },
+  toggleFocus(){ this.setFocus(!this.focus.on); },
+  tickFocus(dt){
+    if(this.focus.on){
+      this.focus.energy = Math.max(0, this.focus.energy - 18 * dt);
+      for(const h of this.helpers){ try{ h.update(); }catch(e){} }
+      if(this.focus.energy <= 0) this.setFocus(false);
+    } else {
+      this.focus.energy = Math.min(100, this.focus.energy + 9 * dt);
+    }
+  },
+  zoneName(){
+    const ch = this.curCh();
+    if(!ch.zones) return null;
+    for(const z of ch.zones){ if(Math.hypot(P.x - z.x, P.z - z.z) < z.r) return null; }
+    return ch.safehouse.name;
+  },
+  trackerText(){
+    const ch = this.curCh(), m = this.curMission();
+    if(!m) return '';
+    let goal = '';
+    const st = m.steps[this.stepIdx], ss = this.stepState;
+    if(st && ss){
+      goal = st.txt || '';
+      if(st.type === 'collect') goal = goal + ' [' + ss.got + '/' + st.n + ']';
+      if(st.type === 'jimmy') goal = goal + ' [' + ss.got + '/' + st.n + ']';
+      if(st.type === 'focus') goal = goal + ' [' + Math.min(st.sec, ss.focusT).toFixed(1) + '/' + st.sec + ' сек]';
+      if(st.type === 'pay') goal = goal + ' [' + Math.min(money, st.amount) + '/' + st.amount + '$]';
+    }
+    const rel = 'Лусия ' + this.relL + '% · Джейсон ' + this.relJ + '%';
+    const chr = this.character + (this.slimJim ? ' · Slim Jim' : '');
+    const lines = [
+      'ГЛАВА ' + ch.num + ' «' + ch.title + '» — МИССИЯ ' + (this.mi + 1) + '/' + ch.missions.length,
+      '«' + m.t + '»',
+      goal ? 'ЦЕЛЬ: ' + goal : 'ЦЕЛЬ: —',
+      rel, chr + (m.side ? ' · Побочки: ' + m.side.join(', ') : '')
+    ];
+    return lines.join('<br>');
+  },
+  updateTracker(){
+    if(!this.track) return;
+    const t = this.trackerText();
+    if(this._tt !== t){ this._tt = t; this.track.innerHTML = t; }
+  },
+  journal(){
+    if(this.jr.style.display === 'block'){ this.jr.style.display = 'none'; return; }
+    const html = ['<div style="font:bold 16px Arial; color:#2de1ff; margin-bottom:8px">ЖУРНАЛ КАМПАНИИ</div>'];
+    CAMPAIGN_DATA.forEach((ch, ci) => {
+      const cur = ci === this.ch;
+      html.push('<div style="margin:10px 0 4px; font:bold 13px Arial; color:' + (cur ? '#ffd24d' : '#9fb6cc') + '">' +
+        'ГЛАВА ' + ch.num + ' «' + ch.title + '»' + (ch.skeleton ? ' (каркас — в разработке)' : '') +
+        ' <button data-ch="' + ci + '" style="margin-left:8px; cursor:pointer; background:rgba(45,225,255,.15); color:#fff; border:1px solid rgba(45,225,255,.5); border-radius:4px; font:11px Arial; padding:3px 8px;">Перейти</button>' +
+        '<div style="font:10px Arial; color:#7f97ad">Убежище: ' + ch.safehouse.name + (ch.heroes ? ' · ' + ch.heroes : '') + '</div></div>');
+      ch.missions.forEach((m, mi) => {
+        const done = ci < this.ch || (ci === this.ch && mi < this.mi);
+        const act = ci === this.ch && mi === this.mi;
+        html.push('<div style="padding:2px 0 2px 14px; color:' + (act ? '#ffd24d' : done ? '#6fdc8c' : '#8ea3b8') + '">' +
+          (done ? 'ВЫПОЛНЕНА · ' : act ? 'ТЕКУЩАЯ · ' : '· ') + m.t +
+          (act ? ' <button data-rp="1" style="margin-left:6px; cursor:pointer; background:rgba(255,95,162,.15); color:#fff; border:1px solid rgba(255,95,162,.5); border-radius:4px; font:10px Arial; padding:2px 7px;">Перепройти</button>' : '') +
+          '</div>');
+      });
+    });
+    html.push('<div style="margin-top:10px; text-align:center"><button id="jrClose" style="cursor:pointer; background:rgba(255,255,255,.12); color:#fff; border:1px solid rgba(255,255,255,.4); border-radius:4px; font:12px Arial; padding:6px 18px;">Закрыть</button></div>');
+    this.jr.innerHTML = html.join('');
+    this.jr.style.display = 'block';
+    this.jr.querySelectorAll('button[data-ch]').forEach(b => {
+      b.addEventListener('click', () => {
+        this.jr.style.display = 'none';
+        this.state = 'active';
+        this.enterChapter(parseInt(b.dataset.ch, 10), {tp:true});
+      });
+    });
+    const rp = this.jr.querySelector('button[data-rp]');
+    if(rp) rp.addEventListener('click', () => {
+      this.jr.style.display = 'none';
+      this.stepIdx = 0; this.stepState = null;
+      this.startStep();
+      flashMission('Миссия перезапущена: «' + this.curMission().t + '»');
+    });
+    const cl = this.jr.querySelector('#jrClose');
+    if(cl) cl.addEventListener('click', () => { this.jr.style.display = 'none'; });
+  },
+  tick(dt){
+    if(!this.started || !gameStarted) return;
+    this.quietT = Math.max(0, this.quietT - dt);
+    this.tickFocus(dt);
+    if(this.choiceBox.style.display === 'block'){ this.updateTracker(); return; }
+    const ch = this.curCh();
+    this.warnT -= dt;
+    if(this.warnT <= 0){
+      const blocked = this.zoneName();
+      if(blocked){ flashMission('Район закрыт до конца главы. Убежище: ' + blocked); this.warnT = 6; }
+      else this.warnT = 1;
+    }
+    if(this.state === 'active') this.tickStep(dt);
+    this.updateTracker();
+  }
+};
+
+// ===== Иконки: журнал в смартфоне и «глаз» Концентрации на геймпаде (SVG, без эмодзи) =====
+APP_ICONS.journal = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffd24d" stroke-width="1.6"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>';
+GP_ICONS.focus = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffd24d" stroke-width="1.6"><path d="M2 12c3-4.5 6.5-7 10-7s7 2.5 10 7c-3 4.5-6.5 7-10 7s-7-2.5-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+
+// ===== Тихий угон (Slim Jim): гасим соцсобытие carjack, пока действует отмычка =====
+{
+  const _origEmitCamp = SocialEvents.emit;
+  SocialEvents.emit = function(type){
+    if(type === 'carjack' && Campaign.slimJim && Campaign.quietT > 0) return;
+    return _origEmitCamp.call(this, type);
+  };
+  const _origEnterCamp = tryEnterExit;
+  tryEnterExit = function(){
+    if(!P.inCar){
+      let best = null, bd = 5;
+      for(const c of cars){
+        const d = Math.hypot(c.x - P.x, c.z - P.z);
+        if(d < bd){ bd = d; best = c; }
+      }
+      if(best && Campaign.slimJim && !best.police && !best.boat) Campaign.quietT = 0.4;
+    }
+    _origEnterCamp();
+  };
+}
+
+// ===== Концентрация: замедление времени 50% через обёртку главного апдейта =====
+const _origUpdateCampaign = update;
+update = function(dt){
+  _origUpdateCampaign(Campaign.focus.on ? dt * 0.5 : dt);
+};
+window.addEventListener('keydown', e => {
+  if(e.code === 'KeyV' && gameStarted) Campaign.toggleFocus();
+});
+
+// ===== Обёртка игрового тика + кнопки (телефон, геймпад) =====
+const _origGameTickCampaign = GameTick;
+GameTick = function(dt){
+  _origGameTickCampaign(dt);
+  Campaign.tick(dt);
+};
+{
+  const pb = document.getElementById('playBtn');
+  const prevPlay = pb.onclick;
+  pb.onclick = () => { prevPlay(); Campaign.begin(); };
+  el('appJournal').innerHTML = APP_ICONS.journal + '<span>ЖУРНАЛ</span>';
+  el('appJournal').addEventListener('click', () => Campaign.journal());
+  el('gpFocus').innerHTML = GP_ICONS.focus;
+  el('gpFocus').addEventListener('pointerdown', e => { e.preventDefault(); Campaign.toggleFocus(); });
+}
+window.__campaign = Campaign; // отладочный доступ (консоль/тесты)
 
 // === [SECTION: ИГРОВОЙ ЦИКЛ] ===
 function update(dt){
